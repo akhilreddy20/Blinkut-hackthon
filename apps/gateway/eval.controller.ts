@@ -7,6 +7,7 @@ import { CORRELATION_HEADER, correlationId } from '../../libs/common/context';
 import { DB } from '../../libs/common/db';
 import { parse } from '../../libs/common/validate';
 import { EvalSetupRequest } from '../../libs/contracts';
+import { Admission } from './admission';
 
 @Injectable()
 class EvalEnabledGuard implements CanActivate {
@@ -29,9 +30,12 @@ async function internal(service: string, body: object, failure: string): Promise
 
 @Controller('api/eval')
 export class EvalController {
-  constructor(@Inject(DB) private readonly db: Pool) {}
+  constructor(
+    @Inject(DB) private readonly db: Pool,
+    private readonly admission: Admission,
+  ) {}
 
-  /** Safe to repeat. Queue state (Phase 5) will reset here too. */
+  /** Safe to repeat. The seeded product becomes a flash product with an empty waiting room. */
   @Post('setup')
   @HttpCode(200)
   @UseGuards(EvalEnabledGuard)
@@ -43,6 +47,9 @@ export class EvalController {
       { store_id: item.store_id, product_id: item.product_id, available: item.stock, version: stock.version },
       'read_model_reset_failed',
     );
+    await this.admission.openRoom(item.store_id, item.product_id).catch(() => {
+      throw new ServiceUnavailableException({ error: 'queue_reset_failed' });
+    });
     const ids = Array.from({ length: users }, () => randomUUID());
     await this.db.query('INSERT INTO identity.users (id) SELECT unnest($1::uuid[])', [ids]);
     return { users: ids.map((id) => ({ id, token: signUserToken(id) })) };

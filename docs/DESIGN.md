@@ -220,11 +220,11 @@ Envelope: `event_id, type, schema_version, aggregate_id, aggregate_version, occu
 
 Order of checks on reserve: auth, per-user token bucket, sold-out flag (409 at once, no queueing), waiting room, concurrency limit, database.
 
-- **Rate limit:** per user in Redis. The per-IP ceiling is very high, since the load generator may use one IP.
-- **Waiting room:** Redis sorted set per flash product, admission by Lua at rate R with an initial burst B. Retries keep their place. `Retry-After` comes from rank / R.
+- **Rate limit:** token bucket per user for reserve and for checkout, 10/s with a burst of 50. Per IP 10,000/s with a burst of 20,000, since the load generator may use one IP. Fails open if Redis is away.
+- **Waiting room:** Redis sorted set per flash product (eval setup or `FLASH_PRODUCTS` marks them), admission by Lua at rate R = 500/s with an initial burst B = 1000. Retries keep their place. `Retry-After` comes from rank / R, capped at 10 s. Places not retried for 30 s are dropped. An admitted user stays admitted until 10 minutes after the last admission; the rate limit bounds them.
 - **Defaults:** B at least 1000, so a 500-request concurrency test reaches Postgres instead of being queued. Both are env settings.
 - **Sold-out flag:** written with the stock version so an older write cannot close a reopened gate; short TTL as a backstop.
-- **Shedding:** bounded in-flight requests per route and a capped DB pool; excess gets 429 + `Retry-After`. Timeouts and circuit breakers on service calls.
+- **Shedding:** bounded in-flight requests per route and gateway instance (reserve 1000, checkout 500, reads 1000) and a capped DB pool; excess gets 429 + `Retry-After`. Timeouts on service calls; a circuit opens after 20 failures in a row and probes again after 2 s. A 429 from a service is not a failure. The webhook route has no limit of its own.
 - **Product list:** served from the read model through a cache with single-flight and stale-while-revalidate. Lists older than 2 s are reloaded before serving (the old one only if that fails); event invalidation is coalesced to one reload per store per 200 ms, so a hot product cannot flush the cache thousands of times a second. It does not call Inventory.
 
 ## 8. Eval setup
@@ -247,7 +247,7 @@ Keeping `version` monotonic means a delayed event from the previous run is ignor
 | Expiry races checkout | Guarded update; exactly one wins |
 | Success after release | Re-reserve or refund |
 | Relay crashes after publish | Republish; version and inbox dedupe |
-| Redis down | No early rejection; Postgres still correct; waiting room fails closed with 429 |
+| Redis down | No early rejection; Postgres still correct; waiting room fails closed with 429 for products the gateway knows are flash sales |
 | Redpanda down | Orders continue, outbox grows, read model lags |
 | Inventory slow or down | Product list still served; reserve sheds 429 |
 | Poison event | Retry, then dead-letter (bonus) |

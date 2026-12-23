@@ -2,7 +2,7 @@
 
 Zero-oversell inventory for a festival spike. Design: [docs/DESIGN.md](docs/DESIGN.md). API: [docs/openapi.yaml](docs/openapi.yaml).
 
-**Built so far (Phases 1 to 4):** gateway auth, contracts, reservations with expiry, the sold-out gate, eval stock seeding, the checkout saga, signed webhooks, the mock payment provider, the outbox relay, the product read model and notifications.
+**Built so far (Phases 1 to 5):** gateway auth, contracts, reservations with expiry, the sold-out gate, eval stock seeding, the checkout saga, signed webhooks, the mock payment provider, the outbox relay, the product read model and notifications, and spike protection (rate limits, waiting room, load shedding, circuit breakers).
 
 ## Run it (Windows PowerShell)
 
@@ -37,4 +37,6 @@ The database password is set when the volume is first created. If you regenerate
 4. Checkout returns 201 once the charge is accepted. Clients poll `GET /api/orders/:id`.
 5. Checking out an expired reservation returns the order as `CANCELLED`. A second key for a reservation that already has an order gets 409.
 6. Reserve has no idempotency key in the contract, so a client retry can create a second hold, which expires.
-7. `qty` is 1 to 10. Ids are 1 to 64 characters of `A-Z a-z 0-9 _ . -`.
+7. A 429 carries `Retry-After`. Retrying a queued reserve keeps your place; a place not retried for 30 s is lost.
+8. A flash product is one seeded by eval setup or listed in `FLASH_PRODUCTS`. Limits are in `.env.example`; none are load tested yet.
+9. `qty` is 1 to 10. Ids are 1 to 64 characters of `A-Z a-z 0-9 _ . -`.

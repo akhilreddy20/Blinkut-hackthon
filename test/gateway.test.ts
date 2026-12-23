@@ -36,6 +36,8 @@ const reserveBody = JSON.stringify({ store_id: 's1', product_id: 'p1', qty: 1 })
 
 before(async () => {
   process.env.AUTH_SECRET ??= 'test-secret';
+  // Each test starts with a closed circuit even after the unreachable-service test.
+  process.env.BREAKER_FAILURES = '1000';
   await prepareDatabase();
   await new Promise<void>((done) => recorder.listen(0, '127.0.0.1', done));
   checkout = await createCheckout();

@@ -1,8 +1,10 @@
+import { Breaker, CircuitOpen } from '../../libs/common/breaker';
 import { env, envInt } from '../../libs/common/config';
 import { CORRELATION_HEADER, correlationId } from '../../libs/common/context';
 
-async function call(url: string, init: { method?: string; headers?: Record<string, string>; body?: unknown } = {}) {
-  const res = await fetch(url, {
+async function call(breaker: Breaker, url: string, init: { method?: string; headers?: Record<string, string>; body?: unknown } = {}) {
+  const send = async () => {
+    const res = await fetch(url, {
     method: init.method ?? 'GET',
     headers: {
       'content-type': 'application/json',
@@ -12,8 +14,16 @@ async function call(url: string, init: { method?: string; headers?: Record<strin
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
     signal: AbortSignal.timeout(envInt('CALL_TIMEOUT_MS', 2000)),
   });
-  const body = (await res.json().catch(() => ({}))) as Record<string, any>;
-  return { status: res.status, body };
+    const body = (await res.json().catch(() => ({}))) as Record<string, any>;
+    return { status: res.status, body };
+  };
+  try {
+    return await breaker.run(send, (reply) => reply.status >= 500);
+  } catch (err) {
+    // The order stays where it is and the reconciler picks it up.
+    if (err instanceof CircuitOpen) throw new Retryable(err.message);
+    throw err;
+  }
 }
 
 /** An answer we cannot act on: leave the order where it is and try again later. */
@@ -31,11 +41,12 @@ export type PayingReply =
   | { result: 'conflict' };
 
 export class InventoryClient {
+  private readonly breaker = new Breaker('inventory');
   private url = (id: string, action: string) =>
     `${env('INVENTORY_URL', 'http://127.0.0.1:3002')}/internal/reservations/${id}/${action}`;
 
   async markPaying(reservationId: string, userId: string, orderId: string): Promise<PayingReply> {
-    const { status, body } = await call(this.url(reservationId, 'paying'), {
+    const { status, body } = await call(this.breaker, this.url(reservationId, 'paying'), {
       method: 'POST',
       headers: { 'x-user-id': userId },
       body: { order_id: orderId },
@@ -48,14 +59,14 @@ export class InventoryClient {
   }
 
   async confirm(reservationId: string, orderId: string): Promise<'confirmed' | 'sold_out'> {
-    const { status, body } = await call(this.url(reservationId, 'confirm'), { method: 'POST', body: { order_id: orderId } });
+    const { status, body } = await call(this.breaker, this.url(reservationId, 'confirm'), { method: 'POST', body: { order_id: orderId } });
     if (status === 200) return 'confirmed';
     if (status === 409 && body.error === 'sold_out') return 'sold_out';
     throw new Retryable(`inventory confirm answered ${status}`);
   }
 
   async release(reservationId: string, orderId: string): Promise<void> {
-    const { status } = await call(this.url(reservationId, 'release'), { method: 'POST', body: { order_id: orderId } });
+    const { status } = await call(this.breaker, this.url(reservationId, 'release'), { method: 'POST', body: { order_id: orderId } });
     if (status !== 200) throw new Retryable(`inventory release answered ${status}`);
   }
 }
@@ -67,10 +78,11 @@ export interface Payment {
 }
 
 export class PaymentsClient {
+  private readonly breaker = new Breaker('payments');
   private url = (path: string) => env('PAYMENTS_URL', 'http://127.0.0.1:3004') + path;
 
   async charge(orderId: string, amountPaise: number): Promise<Payment> {
-    const { status, body } = await call(this.url('/payments'), {
+    const { status, body } = await call(this.breaker, this.url('/payments'), {
       method: 'POST',
       headers: { 'idempotency-key': `charge:${orderId}` },
       body: { order_id: orderId, amount_paise: amountPaise },
@@ -80,13 +92,13 @@ export class PaymentsClient {
   }
 
   async find(orderId: string): Promise<Payment | undefined> {
-    const { status, body } = await call(this.url(`/payments?order_id=${orderId}`));
+    const { status, body } = await call(this.breaker, this.url(`/payments?order_id=${orderId}`));
     if (status !== 200) throw new Retryable(`payment query answered ${status}`);
     return (body.payments as Payment[])[0];
   }
 
   async refund(orderId: string, paymentId: string): Promise<void> {
-    const { status } = await call(this.url('/refunds'), {
+    const { status } = await call(this.breaker, this.url('/refunds'), {
       method: 'POST',
       headers: { 'idempotency-key': `refund:${orderId}` },
       body: { payment_id: paymentId },

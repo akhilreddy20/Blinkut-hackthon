@@ -1,4 +1,5 @@
 import type Redis from 'ioredis';
+import { gateKey } from '../../libs/common/keys';
 import { log } from '../../libs/common/logger';
 
 /**
@@ -12,8 +13,6 @@ if current and current > tonumber(ARGV[1]) then return 0 end
 redis.call('HSET', KEYS[1], 'version', ARGV[1], 'sold_out', ARGV[2])
 redis.call('PEXPIRE', KEYS[1], ARGV[3])
 return 1`;
-
-export const gateKey = (storeId: string, productId: string) => `gate:${storeId}:${productId}`;
 
 export class Gate {
   constructor(
