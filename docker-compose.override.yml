@@ -1,0 +1,11 @@
+# Loaded automatically for local work. Deploy with: docker compose -f docker-compose.yml up -d
+# Loopback only, so tests on this machine can reach the infrastructure.
+services:
+  postgres:
+    ports: ["127.0.0.1:55432:5432"]
+  redis:
+    ports: ["127.0.0.1:56379:6379"]
+  redpanda:
+    ports: ["127.0.0.1:19092:19092"]
+  gateway:
+    ports: ["127.0.0.1:3000:3000"]

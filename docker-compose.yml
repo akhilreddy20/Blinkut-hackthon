@@ -1,0 +1,117 @@
+name: blinkut
+
+x-service: &service
+  image: blinkut-app
+  pull_policy: never
+  restart: unless-stopped
+  depends_on:
+    migrate: { condition: service_completed_successfully }
+
+x-db: &db
+  PGHOST: postgres
+  PGPORT: "5432"
+  PGDATABASE: blinkut
+  DB_SERVICE_PASSWORD: ${DB_SERVICE_PASSWORD:?run npm run env:init}
+
+x-health: &health
+  interval: 5s
+  timeout: 3s
+  retries: 20
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: blinkut
+      POSTGRES_PASSWORD: ${PGADMIN_PASSWORD:?run npm run env:init}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { <<: *health, test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres, -d, blinkut] }
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck: { <<: *health, test: [CMD, redis-cli, ping] }
+
+  redpanda:
+    image: redpandadata/redpanda:v26.1.14
+    restart: unless-stopped
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:19092
+    volumes: [redpandadata:/var/lib/redpanda/data]
+    healthcheck: { <<: *health, test: [CMD-SHELL, "rpk cluster health | grep -E 'Healthy:.+true'"] }
+
+  migrate:
+    image: blinkut-app
+    build: .
+    command: [node, dist/apps/migrate/main.js]
+    environment:
+      <<: *db
+      PGADMIN_PASSWORD: ${PGADMIN_PASSWORD}
+      SERVICE_NAME: migrate
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  gateway:
+    <<: *service
+    command: [node, dist/apps/gateway/main.js]
+    environment:
+      <<: *db
+      SERVICE_NAME: gateway
+      AUTH_SECRET: ${AUTH_SECRET:?run npm run env:init}
+      EVAL_ENABLED: ${EVAL_ENABLED:-false}
+      CATALOG_URL: http://catalog:3001
+      INVENTORY_URL: http://inventory:3002
+      CHECKOUT_URL: http://checkout:3003
+    healthcheck: { <<: *health, test: [CMD, wget, -qO-, "http://127.0.0.1:3000/readyz"] }
+
+  catalog:
+    <<: *service
+    command: [node, dist/apps/catalog/main.js]
+    environment: { <<: *db, SERVICE_NAME: catalog }
+    healthcheck: { <<: *health, test: [CMD, wget, -qO-, "http://127.0.0.1:3001/readyz"] }
+
+  inventory:
+    <<: *service
+    command: [node, dist/apps/inventory/main.js]
+    environment: { <<: *db, SERVICE_NAME: inventory }
+    healthcheck: { <<: *health, test: [CMD, wget, -qO-, "http://127.0.0.1:3002/readyz"] }
+
+  checkout:
+    <<: *service
+    command: [node, dist/apps/checkout/main.js]
+    environment: { <<: *db, SERVICE_NAME: checkout, WEBHOOK_SECRET: "${WEBHOOK_SECRET:?run npm run env:init}" }
+    healthcheck: { <<: *health, test: [CMD, wget, -qO-, "http://127.0.0.1:3003/readyz"] }
+
+  payment-mock:
+    <<: *service
+    command: [node, dist/apps/payment-mock/main.js]
+    environment: { <<: *db, SERVICE_NAME: payment-mock, WEBHOOK_SECRET: "${WEBHOOK_SECRET}" }
+    healthcheck: { <<: *health, test: [CMD, wget, -qO-, "http://127.0.0.1:3004/readyz"] }
+
+  notification:
+    <<: *service
+    command: [node, dist/apps/notification/main.js]
+    environment: { <<: *db, SERVICE_NAME: notification }
+    healthcheck: { <<: *health, test: [CMD, wget, -qO-, "http://127.0.0.1:3005/readyz"] }
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment: { DOMAIN: "${DOMAIN:-localhost}" }
+    volumes:
+      - ./ops/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on:
+      gateway: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  redpandadata:
+  caddydata:

@@ -1,0 +1,175 @@
+openapi: 3.0.3
+info:
+  title: Blinkut Flash Sale API
+  version: 0.1.0
+  description: >
+    Routes marked x-phase are not implemented yet and answer 501.
+    Every response carries x-correlation-id.
+servers:
+  - url: https://localhost
+security: []
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  responses:
+    BadRequest: { description: Request failed validation }
+    Unauthorized: { description: Missing or invalid bearer token }
+    Shed:
+      description: Shedding load or waiting room
+      headers:
+        Retry-After: { schema: { type: integer } }
+  schemas:
+    Id: { type: string, pattern: '^[A-Za-z0-9_.-]{1,64}$' }
+    Order:
+      type: object
+      required: [id, status]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [PENDING, PAYING, CONFIRMED, CANCELLED] }
+paths:
+  /api/stores/{storeId}/products:
+    get:
+      operationId: listProducts
+      summary: "List a store's products"
+      x-phase: 4
+      parameters:
+        - { name: storeId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: Products with available stock from the read model
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  products:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        product_id: { $ref: '#/components/schemas/Id' }
+                        name: { type: string }
+                        available: { type: integer, minimum: 0 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /api/cart/reserve:
+    post:
+      operationId: reserve
+      summary: "Hold stock"
+      x-phase: 2
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [store_id, product_id, qty]
+              properties:
+                store_id: { $ref: '#/components/schemas/Id' }
+                product_id: { $ref: '#/components/schemas/Id' }
+                qty: { type: integer, minimum: 1, maximum: 10 }
+      responses:
+        '200':
+          description: Stock held
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reservation_id]
+                properties:
+                  reservation_id: { type: string, format: uuid }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { description: Sold out }
+        '429': { $ref: '#/components/responses/Shed' }
+  /api/checkout:
+    post:
+      operationId: checkout
+      summary: "Pay for a reservation"
+      x-phase: 3
+      security: [{ bearer: [] }]
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, maxLength: 200 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reservation_id]
+              properties:
+                reservation_id: { type: string, format: uuid }
+      responses:
+        '201':
+          description: Order created or replayed
+          content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { description: 'Reservation already has an order, or has expired' }
+        '422': { description: Idempotency key reused with a different body }
+  /api/payments/webhook:
+    post:
+      operationId: paymentWebhook
+      summary: "Receive a payment result"
+      x-phase: 3
+      parameters:
+        - name: X-Signature
+          in: header
+          required: true
+          description: 't=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>'
+          schema: { type: string }
+      requestBody:
+        required: true
+        description: See webhook.schema.json
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        '200': { description: 'Event durably stored, or already seen' }
+        '401': { description: Bad or stale signature }
+  /api/orders/{id}:
+    get:
+      operationId: getOrder
+      summary: "Read an order"
+      x-phase: 3
+      security: [{ bearer: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The caller's order
+          content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { description: Not found }
+  /api/eval/setup:
+    post:
+      operationId: evalSetup
+      summary: "Create test users and seed stock"
+      description: Returns 404 unless EVAL_ENABLED=true. Stock seeding arrives in Phase 2.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [store_id, product_id, stock, users]
+              properties:
+                store_id: { $ref: '#/components/schemas/Id' }
+                product_id: { $ref: '#/components/schemas/Id' }
+                stock: { type: integer, minimum: 0, maximum: 1000000 }
+                users: { type: integer, minimum: 1, maximum: 20000 }
+      responses:
+        '200':
+          description: Users with signed tokens
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        token: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { description: Disabled }

@@ -1,0 +1,10 @@
+{$DOMAIN} {
+	# Internal routes are never published.
+	@api path /api/*
+	handle @api {
+		reverse_proxy gateway:3000
+	}
+	handle {
+		respond 404
+	}
+}

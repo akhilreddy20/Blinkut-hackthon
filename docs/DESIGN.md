@@ -254,7 +254,7 @@ Keeping `version` monotonic means a delayed event from the previous run is ignor
 
 ## 10. Observability
 
-JSON logs with `correlation_id` carried through headers, events and payment metadata. Prometheus RED metrics plus oversell count, outbox lag, consumer lag, queue depth. Loki fed by Grafana Alloy (a collector added to the stack; please confirm). `ops-mcp` offers read-only `query_logs`, `query_metrics`, `error_timeline`, `trace`, with times in IST and every answer citing its lines and series.
+JSON logs with `correlation_id` carried through headers, events and payment metadata. Prometheus RED metrics plus oversell count, outbox lag, consumer lag, queue depth. Loki fed by Grafana Alloy (a collector added to the stack, approved 2026-12-23). `ops-mcp` offers read-only `query_logs`, `query_metrics`, `error_timeline`, `trace`, with times in IST and every answer citing its lines and series.
 
 ## 11. Assumptions to carry into the README
 
