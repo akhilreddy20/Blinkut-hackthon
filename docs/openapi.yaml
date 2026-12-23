@@ -85,7 +85,6 @@ paths:
     post:
       operationId: checkout
       summary: "Pay for a reservation"
-      x-phase: 3
       security: [{ bearer: [] }]
       parameters:
         - { name: Idempotency-Key, in: header, required: true, schema: { type: string, maxLength: 200 } }
@@ -100,17 +99,17 @@ paths:
                 reservation_id: { type: string, format: uuid }
       responses:
         '201':
-          description: Order created or replayed
+          description: Order created or replayed. An expired reservation gives status CANCELLED.
           content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
-        '409': { description: 'Reservation already has an order, or has expired' }
+        '404': { description: No such reservation for this user }
+        '409': { description: The reservation already has an order under another key }
         '422': { description: Idempotency key reused with a different body }
   /api/payments/webhook:
     post:
       operationId: paymentWebhook
       summary: "Receive a payment result"
-      x-phase: 3
       parameters:
         - name: X-Signature
           in: header
@@ -128,7 +127,6 @@ paths:
     get:
       operationId: getOrder
       summary: "Read an order"
-      x-phase: 3
       security: [{ bearer: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }

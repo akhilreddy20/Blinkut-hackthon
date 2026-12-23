@@ -100,10 +100,10 @@ test('reserve answers 429 with Retry-After when Inventory is unreachable', async
   assert.equal(res.headers.get('retry-after'), '1');
 });
 
-test('unbuilt routes answer 501 through the real service', async () => {
+test("an unknown order is 404 through the real service", async () => {
   process.env.CHECKOUT_URL = urlOf(checkout.getHttpServer());
   const res = await fetch(`${base}/api/orders/22222222-2222-4222-8222-222222222222`, { headers: bearer() });
-  assert.equal(res.status, 501);
+  assert.equal(res.status, 404);
 });
 
 test('eval setup returns working tokens, and is 404 when disabled', async () => {

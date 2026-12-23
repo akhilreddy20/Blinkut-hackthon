@@ -88,13 +88,13 @@ services:
   checkout:
     <<: *service
     command: [node, dist/apps/checkout/main.js]
-    environment: { <<: *db, SERVICE_NAME: checkout, WEBHOOK_SECRET: "${WEBHOOK_SECRET:?run npm run env:init}" }
+    environment: { <<: *db, SERVICE_NAME: checkout, WEBHOOK_SECRET: "${WEBHOOK_SECRET:?run npm run env:init}", INVENTORY_URL: "http://inventory:3002", PAYMENTS_URL: "http://payment-mock:3004", DB_POOL_MAX: "20" }
     healthcheck: { <<: *health, test: [CMD, wget, -qO-, "http://127.0.0.1:3003/readyz"] }
 
   payment-mock:
     <<: *service
     command: [node, dist/apps/payment-mock/main.js]
-    environment: { <<: *db, SERVICE_NAME: payment-mock, WEBHOOK_SECRET: "${WEBHOOK_SECRET}" }
+    environment: { <<: *db, SERVICE_NAME: payment-mock, WEBHOOK_SECRET: "${WEBHOOK_SECRET}", WEBHOOK_URL: "http://gateway:3000/api/payments/webhook", PAYMENT_FAILURE_RATE: "${PAYMENT_FAILURE_RATE:-0.02}", PAYMENT_DUPLICATE_RATE: "${PAYMENT_DUPLICATE_RATE:-0.1}" }
     healthcheck: { <<: *health, test: [CMD, wget, -qO-, "http://127.0.0.1:3004/readyz"] }
 
   notification:

@@ -12,7 +12,9 @@ export interface Item {
 export type ConfirmResult = { result: 'confirmed'; reservationId: string } | { result: 'sold_out' | 'not_found' | 'not_paying' };
 export type PayingResult =
   | ({ result: 'paying'; qty: number } & Item)
-  | { result: 'not_found' | 'released' | 'conflict' };
+  | ({ result: 'released'; qty: number } & Item)
+  | { result: 'not_found' }
+  | { result: 'conflict' };
 
 const correlation = () => correlationId() ?? randomUUID();
 
@@ -126,7 +128,7 @@ export class InventoryService {
       return { result: 'paying', qty: found.qty, storeId: found.storeId, productId: found.productId };
     }
     // RELEASED, or HELD past its deadline or from an earlier eval run.
-    return { result: 'released' };
+    return { result: 'released', qty: found.qty, storeId: found.storeId, productId: found.productId };
   }
 
   /** Payment failed: give the stock back. Safe to repeat. */

@@ -1,26 +1,53 @@
-import { Module, Controller, Get, Post } from '@nestjs/common';
+import { Inject, Injectable, Module, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
+import express from 'express';
+import type { Pool } from 'pg';
+import { env, envInt } from '../../libs/common/config';
+import { DB } from '../../libs/common/db';
 import { CoreModule, createApp } from '../../libs/common/http';
-import { notImplemented } from '../../libs/common/stub';
+import { startWorker } from '../../libs/common/worker';
+import { CheckoutController } from './checkout.controller';
+import { CheckoutService } from './checkout.service';
+import { InventoryClient, PaymentsClient } from './clients';
 
-@Controller('internal')
-class CheckoutController {
-  @Post('checkout')
-  checkout() {
-    return notImplemented(3);
+@Injectable()
+class Workers implements OnApplicationBootstrap, OnApplicationShutdown {
+  private stops: (() => Promise<void>)[] = [];
+
+  constructor(@Inject(CheckoutService) private readonly service: CheckoutService) {}
+
+  onApplicationBootstrap() {
+    const interval = envInt('WORKER_INTERVAL_MS', 500);
+    this.stops = [
+      startWorker('webhook-inbox', interval, () => this.service.processInbox()),
+      startWorker('reconciler', interval && envInt('RECONCILE_INTERVAL_MS', 5000), () =>
+        this.service.reconcile(envInt('RECONCILE_AFTER_SECONDS', 10)),
+      ),
+    ];
   }
 
-  @Get('orders/:id')
-  order() {
-    return notImplemented(3);
-  }
-
-  @Post('payments/webhook')
-  webhook() {
-    return notImplemented(3);
+  async onApplicationShutdown() {
+    await Promise.all(this.stops.map((stop) => stop()));
   }
 }
 
-@Module({ imports: [CoreModule.forService('svc_checkout')], controllers: [CheckoutController] })
+@Module({
+  imports: [CoreModule.forService('svc_checkout')],
+  controllers: [CheckoutController],
+  providers: [
+    {
+      provide: CheckoutService,
+      inject: [DB],
+      useFactory: (db: Pool) =>
+        new CheckoutService(db, new InventoryClient(), new PaymentsClient(), envInt('DEFAULT_PRICE_PAISE', 9900)),
+    },
+    Workers,
+  ],
+})
 class CheckoutModule {}
 
-export const createCheckout = () => createApp(CheckoutModule);
+export function createCheckout() {
+  env('WEBHOOK_SECRET');
+  return createApp(CheckoutModule, (app) => {
+    app.use('/internal/payments/webhook', express.raw({ type: () => true, limit: '64kb' }));
+  });
+}

@@ -46,12 +46,11 @@ export class InventoryController {
   @HttpCode(200)
   async paying(@Param('id') id: string, @Body() body: unknown, @Headers('x-user-id') userId: string) {
     const r = await this.inventory.markPaying(parse(Uuid, id), parse(Uuid, userId), parse(OrderRef, body).order_id);
-    if (r.result !== 'paying') {
-      if (r.result === 'not_found') throw new NotFoundException({ error: 'not_found' });
-      if (r.result === 'conflict') throw new ConflictException({ error: 'reservation_has_order' });
-      throw new GoneException({ error: 'reservation_released' });
-    }
-    return { qty: r.qty, store_id: r.storeId, product_id: r.productId };
+    if (r.result === 'not_found') throw new NotFoundException({ error: 'not_found' });
+    if (r.result === 'conflict') throw new ConflictException({ error: 'reservation_has_order' });
+    const item = { qty: r.qty, store_id: r.storeId, product_id: r.productId };
+    if (r.result === 'released') throw new GoneException({ error: 'reservation_released', ...item });
+    return item;
   }
 
   @Post('reservations/:id/confirm')

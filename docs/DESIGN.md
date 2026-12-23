@@ -111,7 +111,7 @@ CREATE TABLE payments.payments (
 CREATE TABLE notification.inbox (event_id uuid PRIMARY KEY, processed_at timestamptz NOT NULL DEFAULT now());
 ```
 
-The mock provider also keeps its pending webhook deliveries in its own schema (table defined in Phase 3).
+Phase 3 added columns for the order lease, retries and provider scheduling, and the mock provider's delivery queue: see [`db/migrations/002_checkout_payments.sql`](../db/migrations/002_checkout_payments.sql). Only the holder of an order's 30 s lease moves it, so two workers cannot reach different verdicts.
 
 ### The reserve statement
 
