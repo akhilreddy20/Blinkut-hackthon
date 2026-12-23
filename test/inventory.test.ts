@@ -47,6 +47,21 @@ after(async () => {
   await db.end();
 });
 
+/**
+ * Windows refuses new connections when hundreds arrive at once. A refused request never
+ * reached the server, so sending it again cannot reserve twice. Nothing else is retried.
+ */
+async function send(url: string, init: RequestInit): Promise<Response> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fetch(url, init);
+    } catch (err) {
+      if ((err as { cause?: { code?: string } }).cause?.code !== 'ECONNREFUSED' || attempt === 100) throw err;
+      await new Promise((done) => setTimeout(done, 10 + Math.random() * 40));
+    }
+  }
+}
+
 async function seed(stock: number): Promise<Item> {
   const item = { storeId: `t-${randomUUID()}`, productId: 'p1' };
   await inventory.reset(item, stock);
@@ -93,7 +108,7 @@ test('500 concurrent reserves against stock 100 through the gateway: exactly 100
   const started = Date.now();
   const results = await Promise.all(
     users.map(async ({ token }) => {
-      const res = await fetch(`${base}/api/cart/reserve`, {
+      const res = await send(`${base}/api/cart/reserve`, {
         method: 'POST',
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
         body: JSON.stringify({ store_id: store, product_id: 'p1', qty: 1 }),
@@ -158,9 +173,9 @@ test('expiry racing checkout: exactly one side wins, 60 times', async (t) => {
   let paid = 0;
   for (let i = 0; i < 60; i++) {
     const h = await hold(item);
-    // A deadline a few milliseconds away, so the two really overlap.
-    await db.query("UPDATE inventory.reservations SET expires_at = now() + interval '4 milliseconds' WHERE id = $1", [h.id]);
-    await new Promise((done) => setTimeout(done, i % 9));
+    // Arrive anywhere from 40 ms before the deadline to 40 ms after. Windows timers tick in ~15 ms steps.
+    await db.query("UPDATE inventory.reservations SET expires_at = now() + interval '40 milliseconds' WHERE id = $1", [h.id]);
+    await new Promise((done) => setTimeout(done, (i % 9) * 10));
     const [result] = await Promise.all([inventory.markPaying(h.id, h.user, h.order), inventory.sweepExpired()]);
     await inventory.sweepExpired();
     const status = await statusOf(h.id);
@@ -173,6 +188,7 @@ test('expiry racing checkout: exactly one side wins, 60 times', async (t) => {
     }
     await state(item);
   }
+  assert.ok(paid > 0 && paid < 60, 'both outcomes must occur for this to test anything');
   t.diagnostic(`checkout won ${paid} times, expiry won ${60 - paid}`);
 });
 
