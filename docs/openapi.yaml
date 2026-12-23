@@ -3,7 +3,6 @@ info:
   title: Blinkut Flash Sale API
   version: 0.1.0
   description: >
-    Routes marked x-phase are not implemented yet and answer 501.
     Every response carries x-correlation-id.
 servers:
   - url: https://localhost
@@ -31,7 +30,6 @@ paths:
     get:
       operationId: listProducts
       summary: "List a store's products"
-      x-phase: 4
       parameters:
         - { name: storeId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
       responses:

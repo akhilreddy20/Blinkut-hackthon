@@ -2,8 +2,7 @@
 
 Zero-oversell inventory for a festival spike. Design: [docs/DESIGN.md](docs/DESIGN.md). API: [docs/openapi.yaml](docs/openapi.yaml).
 
-**Built so far (Phases 1 to 3):** gateway auth, contracts, reservations with expiry, the sold-out gate, eval stock seeding, the checkout saga, signed webhooks and the mock payment provider.
-The product list answers 501, and events stay in the outbox, until Phase 4.
+**Built so far (Phases 1 to 4):** gateway auth, contracts, reservations with expiry, the sold-out gate, eval stock seeding, the checkout saga, signed webhooks, the mock payment provider, the outbox relay, the product read model and notifications.
 
 ## Run it (Windows PowerShell)
 
@@ -22,6 +21,10 @@ With the stack up, `npm run race` fires 500 concurrent reserves at 100 units thr
 and `npm run flow` takes 20 buyers from reserve to a paid order.
 
 The mock provider fails 2% of payments and sends 10% of webhooks twice (`PAYMENT_FAILURE_RATE`, `PAYMENT_DUPLICATE_RATE` in `.env`).
+
+`npm run readmodel:rebuild` empties the product read model and replays `blinkut.stock`. That topic is compacted
+(the latest event per product is kept with no time limit). Time-based retention or deleting the topic would break the rebuild.
+The list is incomplete while the rebuild runs.
 
 `npm run down` stops it. Caddy signs its own certificate for `localhost`, so use `curl.exe -k`.
 The database password is set when the volume is first created. If you regenerate `.env`, run `docker compose down -v` (this deletes local data).

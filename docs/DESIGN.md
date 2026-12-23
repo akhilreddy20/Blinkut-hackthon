@@ -209,10 +209,10 @@ Envelope: `event_id, type, schema_version, aggregate_id, aggregate_version, occu
 | Topic | Types | Version source | Consumers |
 |---|---|---|---|
 | `blinkut.stock` (compacted) | `stock.reset`, `stock.reserved`, `stock.released` | `stock.version`; payload has absolute `available` | Catalog |
-| `blinkut.reservations` | `reservation.confirmed` | `reservation.version` | Notification |
+| `blinkut.reservations` | `reservation.confirmed` | `reservation.version` | none yet |
 | `blinkut.orders` | `order.created`, `order.confirmed`, `order.cancelled`, `order.refunded` | `orders.version` | Notification |
 
-**Relay.** One active relay per outbox (advisory lock), publishes in `id` order, stops a batch at the first failure. Because `id` is assigned while the stock row lock is held, ids for one key commit in order. A crash after publish repeats events; consumers absorb this.
+**Relay.** One active relay per outbox (advisory lock), publishes in `id` order, and marks a batch only when the broker has acknowledged all of it; otherwise the whole batch is sent again. Because `id` is assigned while the stock row lock is held, ids for one key commit in order. A crash after publish repeats events; consumers absorb this. Topics have 6 partitions, which must not change while ordering matters. Only order events notify the buyer; the inbox is written first, so a crash at that instant loses that one notification rather than sending it twice.
 
 **Replay.** `blinkut.stock` is compacted, so the latest state of every key is kept with no time limit. `npm run readmodel:rebuild` clears the read model and reads from offset 0. Deleting the topic or setting time-based retention breaks this.
 
@@ -225,7 +225,7 @@ Order of checks on reserve: auth, per-user token bucket, sold-out flag (409 at o
 - **Defaults:** B at least 1000, so a 500-request concurrency test reaches Postgres instead of being queued. Both are env settings.
 - **Sold-out flag:** written with the stock version so an older write cannot close a reopened gate; short TTL as a backstop.
 - **Shedding:** bounded in-flight requests per route and a capped DB pool; excess gets 429 + `Retry-After`. Timeouts and circuit breakers on service calls.
-- **Product list:** served from the read model through a cache with single-flight and stale-while-revalidate. Event invalidation is coalesced per store, so a hot product cannot flush the cache thousands of times a second. It does not call Inventory.
+- **Product list:** served from the read model through a cache with single-flight and stale-while-revalidate. Lists older than 2 s are reloaded before serving (the old one only if that fails); event invalidation is coalesced to one reload per store per 200 ms, so a hot product cannot flush the cache thousands of times a second. It does not call Inventory.
 
 ## 8. Eval setup
 

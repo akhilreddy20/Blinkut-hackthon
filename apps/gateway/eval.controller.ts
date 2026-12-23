@@ -16,23 +16,33 @@ class EvalEnabledGuard implements CanActivate {
   }
 }
 
+async function internal(service: string, body: object, failure: string): Promise<{ version?: number }> {
+  const res = await fetch(`${service}/internal/reset`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', [CORRELATION_HEADER]: correlationId() ?? '' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(10_000),
+  }).catch(() => undefined);
+  if (!res?.ok) throw new ServiceUnavailableException({ error: failure });
+  return (await res.json()) as { version?: number };
+}
+
 @Controller('api/eval')
 export class EvalController {
   constructor(@Inject(DB) private readonly db: Pool) {}
 
-  /** Safe to repeat. Queue state (Phase 5), price (Phase 3) and read model (Phase 4) will reset here too. */
+  /** Safe to repeat. Queue state (Phase 5) will reset here too. */
   @Post('setup')
   @HttpCode(200)
   @UseGuards(EvalEnabledGuard)
   async setup(@Body() body: unknown) {
     const { users, ...item } = parse(EvalSetupRequest, body);
-    const reset = await fetch(env('INVENTORY_URL', 'http://127.0.0.1:3002') + '/internal/reset', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', [CORRELATION_HEADER]: correlationId() ?? '' },
-      body: JSON.stringify(item),
-      signal: AbortSignal.timeout(10_000),
-    }).catch(() => undefined);
-    if (!reset?.ok) throw new ServiceUnavailableException({ error: 'stock_reset_failed' });
+    const stock = await internal(env('INVENTORY_URL', 'http://127.0.0.1:3002'), item, 'stock_reset_failed');
+    await internal(
+      env('CATALOG_URL', 'http://127.0.0.1:3001'),
+      { store_id: item.store_id, product_id: item.product_id, available: item.stock, version: stock.version },
+      'read_model_reset_failed',
+    );
     const ids = Array.from({ length: users }, () => randomUUID());
     await this.db.query('INSERT INTO identity.users (id) SELECT unnest($1::uuid[])', [ids]);
     return { users: ids.map((id) => ({ id, token: signUserToken(id) })) };

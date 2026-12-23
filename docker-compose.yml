@@ -42,7 +42,7 @@ services:
       - --mode=dev-container
       - --smp=1
       - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
-      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://127.0.0.1:19092
     volumes: [redpandadata:/var/lib/redpanda/data]
     healthcheck: { <<: *health, test: [CMD-SHELL, "rpk cluster health | grep -E 'Healthy:.+true'"] }
 
@@ -73,7 +73,7 @@ services:
   catalog:
     <<: *service
     command: [node, dist/apps/catalog/main.js]
-    environment: { <<: *db, SERVICE_NAME: catalog }
+    environment: { <<: *db, SERVICE_NAME: catalog, KAFKA_BROKERS: "redpanda:9092" }
     healthcheck: { <<: *health, test: [CMD, wget, -qO-, "http://127.0.0.1:3001/readyz"] }
 
   inventory:
@@ -82,13 +82,13 @@ services:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
     command: [node, dist/apps/inventory/main.js]
-    environment: { <<: *db, SERVICE_NAME: inventory, REDIS_URL: "redis://redis:6379", DB_POOL_MAX: "20" }
+    environment: { <<: *db, SERVICE_NAME: inventory, KAFKA_BROKERS: "redpanda:9092", REDIS_URL: "redis://redis:6379", DB_POOL_MAX: "20" }
     healthcheck: { <<: *health, test: [CMD, wget, -qO-, "http://127.0.0.1:3002/readyz"] }
 
   checkout:
     <<: *service
     command: [node, dist/apps/checkout/main.js]
-    environment: { <<: *db, SERVICE_NAME: checkout, WEBHOOK_SECRET: "${WEBHOOK_SECRET:?run npm run env:init}", INVENTORY_URL: "http://inventory:3002", PAYMENTS_URL: "http://payment-mock:3004", DB_POOL_MAX: "20" }
+    environment: { <<: *db, SERVICE_NAME: checkout, KAFKA_BROKERS: "redpanda:9092", WEBHOOK_SECRET: "${WEBHOOK_SECRET:?run npm run env:init}", INVENTORY_URL: "http://inventory:3002", PAYMENTS_URL: "http://payment-mock:3004", DB_POOL_MAX: "20" }
     healthcheck: { <<: *health, test: [CMD, wget, -qO-, "http://127.0.0.1:3003/readyz"] }
 
   payment-mock:
@@ -100,7 +100,7 @@ services:
   notification:
     <<: *service
     command: [node, dist/apps/notification/main.js]
-    environment: { <<: *db, SERVICE_NAME: notification }
+    environment: { <<: *db, SERVICE_NAME: notification, KAFKA_BROKERS: "redpanda:9092" }
     healthcheck: { <<: *health, test: [CMD, wget, -qO-, "http://127.0.0.1:3005/readyz"] }
 
   caddy:

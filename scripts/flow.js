@@ -24,6 +24,15 @@ const post = async (path, body, headers = {}) => {
   }
   const counts = statuses.reduce((all, s) => ({ ...all, [s]: (all[s] ?? 0) + 1 }), {});
   console.log('order statuses', counts, `in ${Date.now() - started} ms`);
+  // The product list is fed by events: outbox, broker, read model. Cancelled orders give stock back.
+  const expected = 20 - (counts.CONFIRMED ?? 0);
+  let listed;
+  for (let i = 0; i < 150 && listed !== expected; i++) {
+    await new Promise((done) => setTimeout(done, 200));
+    listed = (await (await fetch(`${base}/api/stores/${item.store_id}/products`)).json()).products[0]?.available;
+  }
+  console.log(`product list shows ${listed} available, expected ${expected}`);
+  if (listed !== expected) process.exit(1);
   // A few failures are expected from the mock provider; anything unfinished is a fault.
   if (counts.PENDING || counts.PAYING || !counts.CONFIRMED) process.exit(1);
 })().catch((err) => {

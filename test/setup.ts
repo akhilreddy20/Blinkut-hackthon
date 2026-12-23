@@ -5,6 +5,8 @@ import { adminConfig, migrate } from '../apps/migrate/migrate';
 process.env.PGDATABASE = 'blinkut_test';
 process.env.REDIS_URL = process.env.TEST_REDIS_URL ?? 'redis://127.0.0.1:56379/1';
 process.env.SWEEP_INTERVAL_MS = '0';
+// Topics of their own, so test events never reach a running stack.
+process.env.TOPIC_PREFIX = 'test.';
 process.env.WORKER_INTERVAL_MS = '0';
 process.env.WEBHOOK_SECRET ??= 'whsec_aiopen_r2_test';
 

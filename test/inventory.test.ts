@@ -7,6 +7,7 @@ import 'reflect-metadata';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type Redis from 'ioredis';
 import type { Pool } from 'pg';
+import { createCatalog } from '../apps/catalog/app';
 import { createGateway } from '../apps/gateway/app';
 import { createInventory } from '../apps/inventory/app';
 import { Gate, gateKey } from '../apps/inventory/gate';
@@ -33,13 +34,16 @@ before(async () => {
   redis = createRedis();
   await redis.ping();
   inventory = new InventoryService(db, new Gate(redis));
+  const catalog = await createCatalog();
+  await catalog.listen(0, '127.0.0.1');
+  process.env.CATALOG_URL = `http://127.0.0.1:${(catalog.getHttpServer().address() as AddressInfo).port}`;
   const service = await createInventory();
   await service.listen(0, '127.0.0.1');
   process.env.INVENTORY_URL = `http://127.0.0.1:${(service.getHttpServer().address() as AddressInfo).port}`;
   const gateway = await createGateway();
   await gateway.listen(0, '127.0.0.1');
   base = `http://127.0.0.1:${(gateway.getHttpServer().address() as AddressInfo).port}`;
-  apps.push(gateway, service);
+  apps.push(gateway, service, catalog);
 });
 after(async () => {
   for (const app of apps) await app.close();

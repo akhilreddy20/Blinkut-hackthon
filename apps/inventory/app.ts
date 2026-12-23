@@ -5,12 +5,25 @@ import { envInt } from '../../libs/common/config';
 import { DB } from '../../libs/common/db';
 import { CoreModule, createApp } from '../../libs/common/http';
 import { log } from '../../libs/common/logger';
+import { startRelay } from '../../libs/common/relay-workers';
 import { createRedis } from '../../libs/common/redis';
 import { Gate } from './gate';
 import { InventoryController } from './inventory.controller';
 import { InventoryService } from './inventory.service';
 
 const REDIS = Symbol('REDIS');
+
+@Injectable()
+class Relay implements OnApplicationBootstrap, OnApplicationShutdown {
+  private stop: () => Promise<void> = async () => {};
+  constructor(@Inject(DB) private readonly db: Pool) {}
+  onApplicationBootstrap() {
+    this.stop = startRelay(this.db, 'inventory');
+  }
+  async onApplicationShutdown() {
+    await this.stop();
+  }
+}
 
 /** Every instance may run this: SKIP LOCKED keeps them off each other's rows. */
 @Injectable()
@@ -63,6 +76,7 @@ class Sweeper implements OnApplicationBootstrap, OnApplicationShutdown {
         new InventoryService(db, new Gate(redis), envInt('HOLD_SECONDS', 120), envInt('PAYMENT_SECONDS', 300)),
     },
     Sweeper,
+    Relay,
   ],
 })
 class InventoryModule {}

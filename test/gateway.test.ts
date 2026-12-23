@@ -11,13 +11,16 @@ import { signUserToken } from '../libs/common/auth';
 import { prepareDatabase } from './setup';
 
 /** Records what the gateway actually sends downstream. */
-let seen: { url?: string; headers: IncomingHttpHeaders; body: Buffer } | undefined;
+type Seen = { url?: string; headers: IncomingHttpHeaders; body: Buffer };
+let seen: Seen | undefined;
+let calls: Seen[] = [];
 const recorder = createServer((req, res) => {
   const chunks: Buffer[] = [];
   req.on('data', (c) => chunks.push(c));
   req.on('end', () => {
     seen = { url: req.url, headers: req.headers, body: Buffer.concat(chunks) };
-    res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+    calls.push(seen);
+    res.writeHead(200, { 'content-type': 'application/json' }).end('{"version":7}');
   });
 });
 
@@ -43,6 +46,8 @@ before(async () => {
 });
 beforeEach(() => {
   seen = undefined;
+  calls = [];
+  process.env.CATALOG_URL = urlOf(recorder);
   process.env.EVAL_ENABLED = 'true';
   process.env.INVENTORY_URL = urlOf(recorder);
   process.env.CHECKOUT_URL = urlOf(recorder);
@@ -112,8 +117,13 @@ test('eval setup returns working tokens, and is 404 when disabled', async () => 
   assert.equal(res.status, 200);
   const { users } = (await res.json()) as { users: { id: string; token: string }[] };
   assert.equal(new Set(users.map((u) => u.id)).size, 500);
-  assert.equal(seen?.url, '/internal/reset');
-  assert.deepEqual(JSON.parse(String(seen?.body)), { store_id: 's1', product_id: 'p1', stock: 10 });
+  assert.deepEqual(
+    calls.map((c) => [c.url, JSON.parse(String(c.body))]),
+    [
+      ['/internal/reset', { store_id: 's1', product_id: 'p1', stock: 10 }],
+      ['/internal/reset', { store_id: 's1', product_id: 'p1', available: 10, version: 7 }],
+    ],
+  );
   const used = await post('/api/cart/reserve', reserveBody, { authorization: `Bearer ${users[499].token}` });
   assert.equal(used.status, 200);
   assert.equal(seen?.headers['x-user-id'], users[499].id);

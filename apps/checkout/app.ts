@@ -4,6 +4,7 @@ import type { Pool } from 'pg';
 import { env, envInt } from '../../libs/common/config';
 import { DB } from '../../libs/common/db';
 import { CoreModule, createApp } from '../../libs/common/http';
+import { startRelay } from '../../libs/common/relay-workers';
 import { startWorker } from '../../libs/common/worker';
 import { CheckoutController } from './checkout.controller';
 import { CheckoutService } from './checkout.service';
@@ -13,11 +14,15 @@ import { InventoryClient, PaymentsClient } from './clients';
 class Workers implements OnApplicationBootstrap, OnApplicationShutdown {
   private stops: (() => Promise<void>)[] = [];
 
-  constructor(@Inject(CheckoutService) private readonly service: CheckoutService) {}
+  constructor(
+    @Inject(CheckoutService) private readonly service: CheckoutService,
+    @Inject(DB) private readonly db: Pool,
+  ) {}
 
   onApplicationBootstrap() {
     const interval = envInt('WORKER_INTERVAL_MS', 500);
     this.stops = [
+      startRelay(this.db, 'checkout'),
       startWorker('webhook-inbox', interval, () => this.service.processInbox()),
       startWorker('reconciler', interval && envInt('RECONCILE_INTERVAL_MS', 5000), () =>
         this.service.reconcile(envInt('RECONCILE_AFTER_SECONDS', 10)),
