@@ -55,7 +55,6 @@ paths:
     post:
       operationId: reserve
       summary: "Hold stock"
-      x-phase: 2
       security: [{ bearer: [] }]
       requestBody:
         required: true
@@ -143,7 +142,7 @@ paths:
     post:
       operationId: evalSetup
       summary: "Create test users and seed stock"
-      description: Returns 404 unless EVAL_ENABLED=true. Stock seeding arrives in Phase 2.
+      description: Returns 404 unless EVAL_ENABLED=true. Resets the stock for one store and product.
       requestBody:
         required: true
         content:

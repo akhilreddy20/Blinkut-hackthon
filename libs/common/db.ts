@@ -12,7 +12,7 @@ export function createPool(role: string): Pool {
     user: role,
     password: env('DB_SERVICE_PASSWORD'),
     max: envInt('DB_POOL_MAX', 10),
-    connectionTimeoutMillis: 2000,
+    connectionTimeoutMillis: envInt('DB_CONNECT_TIMEOUT_MS', 4000),
     statement_timeout: 3000,
   });
 }

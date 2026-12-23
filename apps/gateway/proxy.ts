@@ -28,7 +28,7 @@ export async function forward(res: Response, request: Forward): Promise<void> {
       method: request.method,
       headers,
       body: request.body as BodyInit | undefined,
-      signal: AbortSignal.timeout(envInt('UPSTREAM_TIMEOUT_MS', 2000)),
+      signal: AbortSignal.timeout(envInt('UPSTREAM_TIMEOUT_MS', 5000)),
     });
     const body = Buffer.from(await upstream.arrayBuffer());
     for (const name of ['content-type', 'retry-after']) {

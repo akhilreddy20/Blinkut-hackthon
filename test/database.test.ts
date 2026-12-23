@@ -1,14 +1,16 @@
+import './setup';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import type { Pool } from 'pg';
 import { migrate, SERVICE_ROLES } from '../apps/migrate/migrate';
 import { createPool } from '../libs/common/db';
+import { prepareDatabase } from './setup';
 
 const pools = new Map<string, Pool>();
 const pool = (role: string) => pools.get(role)!;
 
 before(async () => {
-  await migrate();
+  await prepareDatabase();
   for (const role of SERVICE_ROLES) pools.set(role, createPool(role));
 });
 after(async () => {

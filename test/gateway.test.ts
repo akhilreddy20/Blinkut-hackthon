@@ -1,3 +1,4 @@
+import './setup';
 import assert from 'node:assert/strict';
 import { createServer, IncomingHttpHeaders } from 'node:http';
 import { AddressInfo } from 'node:net';
@@ -5,9 +6,9 @@ import { after, before, beforeEach, test } from 'node:test';
 import 'reflect-metadata';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { createGateway } from '../apps/gateway/app';
-import { createInventory } from '../apps/inventory/app';
-import { migrate } from '../apps/migrate/migrate';
+import { createCheckout } from '../apps/checkout/app';
 import { signUserToken } from '../libs/common/auth';
+import { prepareDatabase } from './setup';
 
 /** Records what the gateway actually sends downstream. */
 let seen: { url?: string; headers: IncomingHttpHeaders; body: Buffer } | undefined;
@@ -21,7 +22,7 @@ const recorder = createServer((req, res) => {
 });
 
 let gateway: NestExpressApplication;
-let inventory: NestExpressApplication;
+let checkout: NestExpressApplication;
 let base: string;
 
 const urlOf = (server: { address(): unknown }) => `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -32,10 +33,10 @@ const reserveBody = JSON.stringify({ store_id: 's1', product_id: 'p1', qty: 1 })
 
 before(async () => {
   process.env.AUTH_SECRET ??= 'test-secret';
-  await migrate();
+  await prepareDatabase();
   await new Promise<void>((done) => recorder.listen(0, '127.0.0.1', done));
-  inventory = await createInventory();
-  await inventory.listen(0, '127.0.0.1');
+  checkout = await createCheckout();
+  await checkout.listen(0, '127.0.0.1');
   gateway = await createGateway();
   await gateway.listen(0, '127.0.0.1');
   base = urlOf(gateway.getHttpServer());
@@ -48,7 +49,7 @@ beforeEach(() => {
 });
 after(async () => {
   await gateway?.close();
-  await inventory?.close();
+  await checkout?.close();
   recorder.close();
 });
 
@@ -100,8 +101,9 @@ test('reserve answers 429 with Retry-After when Inventory is unreachable', async
 });
 
 test('unbuilt routes answer 501 through the real service', async () => {
-  process.env.INVENTORY_URL = urlOf(inventory.getHttpServer());
-  assert.equal((await post('/api/cart/reserve', reserveBody, bearer())).status, 501);
+  process.env.CHECKOUT_URL = urlOf(checkout.getHttpServer());
+  const res = await fetch(`${base}/api/orders/22222222-2222-4222-8222-222222222222`, { headers: bearer() });
+  assert.equal(res.status, 501);
 });
 
 test('eval setup returns working tokens, and is 404 when disabled', async () => {
@@ -110,6 +112,8 @@ test('eval setup returns working tokens, and is 404 when disabled', async () => 
   assert.equal(res.status, 200);
   const { users } = (await res.json()) as { users: { id: string; token: string }[] };
   assert.equal(new Set(users.map((u) => u.id)).size, 500);
+  assert.equal(seen?.url, '/internal/reset');
+  assert.deepEqual(JSON.parse(String(seen?.body)), { store_id: 's1', product_id: 'p1', stock: 10 });
   const used = await post('/api/cart/reserve', reserveBody, { authorization: `Bearer ${users[499].token}` });
   assert.equal(used.status, 200);
   assert.equal(seen?.headers['x-user-id'], users[499].id);

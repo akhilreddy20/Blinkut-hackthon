@@ -78,8 +78,11 @@ services:
 
   inventory:
     <<: *service
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
     command: [node, dist/apps/inventory/main.js]
-    environment: { <<: *db, SERVICE_NAME: inventory }
+    environment: { <<: *db, SERVICE_NAME: inventory, REDIS_URL: "redis://redis:6379", DB_POOL_MAX: "20" }
     healthcheck: { <<: *health, test: [CMD, wget, -qO-, "http://127.0.0.1:3002/readyz"] }
 
   checkout:

@@ -2,8 +2,8 @@
 
 Zero-oversell inventory for a festival spike. Design: [docs/DESIGN.md](docs/DESIGN.md). API: [docs/openapi.yaml](docs/openapi.yaml).
 
-**Built so far (Phase 1):** service skeleton, database schemas and roles, Compose, gateway auth, contracts.
-Reserve, checkout, webhook, orders and the product list answer 501 until their phase.
+**Built so far (Phases 1 and 2):** service skeleton, gateway auth, contracts, reservations with expiry, the sold-out gate and eval stock seeding.
+Checkout, webhook, orders and the product list answer 501 until their phase.
 
 ## Run it (Windows PowerShell)
 
@@ -16,6 +16,9 @@ npm run infra:up     # Postgres, Redis, Redpanda
 npm test
 npm run up           # everything, behind https://localhost
 ```
+
+`npm test` uses its own database (`blinkut_test`) and Redis database, so a running stack does not disturb it.
+With the stack up, `npm run race` fires 500 concurrent reserves at 100 units through the gateway.
 
 `npm run down` stops it. Caddy signs its own certificate for `localhost`, so use `curl.exe -k`.
 The database password is set when the volume is first created. If you regenerate `.env`, run `docker compose down -v` (this deletes local data).
