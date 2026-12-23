@@ -16,7 +16,8 @@ jobs:
       - run: npm test
       - run: npm run up -- --wait
       - name: Smoke test through Caddy
-        run: curl --fail --insecure --retry 10 --retry-all-errors -X POST https://localhost/api/eval/setup -H 'content-type: application/json' -d '{"store_id":"s1","product_id":"p1","stock":1,"users":1}'
+      - run: |
+          curl --fail --insecure --retry 10 --retry-all-errors -X POST https://localhost/api/eval/setup -H 'content-type: application/json' -d '{"store_id":"s1","product_id":"p1","stock":1,"users":1}'application/json' -d '{"store_id":"s1","product_id":"p1","stock":1,"users":1}'
       - run: npm run race
       - run: npm run flow
       - if: failure()
