@@ -104,7 +104,7 @@
   },
   {
    "id": 4,
-   "title": "Services up",
+   "title": "Instances up",
    "type": "stat",
    "datasource": {
     "type": "prometheus",
@@ -416,7 +416,7 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "topk(10, waiting_room_depth)",
+     "expr": "topk(10, max by (product) (waiting_room_depth))",
      "legendFormat": "{{product}}"
     },
     {

@@ -2,7 +2,13 @@
 	# Internal routes are never published.
 	@api path /api/*
 	handle @api {
-		reverse_proxy gateway:3000
+		# Looks up every gateway replica and takes them in turn.
+		reverse_proxy {
+			dynamic a gateway 3000 {
+				refresh 5s
+			}
+			lb_policy round_robin
+		}
 	}
 	handle {
 		respond 404

@@ -7,6 +7,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import 'reflect-metadata';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type Redis from 'ioredis';
+import { REDIS } from '../apps/gateway/admission';
 import { createGateway } from '../apps/gateway/app';
 import { signUserToken } from '../libs/common/auth';
 import { Breaker, CircuitOpen } from '../libs/common/breaker';
@@ -135,6 +136,28 @@ test('a caller who never comes back does not block the line, and setup empties i
 test('products that are not flash sales never queue', async () => {
   process.env.WAITING_ROOM_BURST = '0';
   assert.equal((await reserve(`plain-${randomUUID()}`)).status, 200);
+});
+
+test('an instance that did not run setup still fails closed once it has seen the flash product', async () => {
+  const store = await flashStore();
+  const other = await createGateway();
+  try {
+    await other.listen(0, '127.0.0.1');
+    const url = `http://127.0.0.1:${(other.getHttpServer().address() as AddressInfo).port}`;
+    const viaOther = () =>
+      fetch(`${url}/api/cart/reserve`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${signUserToken(randomUUID())}` },
+        body: JSON.stringify({ store_id: store, product_id: 'p1', qty: 1 }),
+      });
+    assert.equal((await viaOther()).status, 200);
+    other.get<Redis>(REDIS).eval = () => Promise.reject(new Error('redis away'));
+    const refused = await viaOther();
+    assert.equal(refused.status, 429);
+    assert.deepEqual(await refused.json(), { error: 'waiting_room_unavailable' });
+  } finally {
+    await other.close();
+  }
 });
 
 test('requests over the in-flight limit are shed with 429 and Retry-After', async () => {

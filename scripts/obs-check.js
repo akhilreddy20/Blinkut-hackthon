@@ -25,7 +25,7 @@ const check = async (name, work) => {
 (async () => {
   const now = () => Date.now();
   await check('Prometheus scrapes all six services', async () => {
-    const up = await sources.metrics('up == 1', now() - 60_000, now(), 15);
+    const up = await sources.metrics('count by (job) (up == 1)', now() - 60_000, now(), 15);
     if (up.length !== 6) throw new Error(`only ${up.length} up: ${up.map((s) => s.labels.job).join(', ')}`);
     return up.map((s) => s.labels.job).join(', ');
   });

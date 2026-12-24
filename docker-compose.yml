@@ -59,6 +59,8 @@ services:
 
   gateway:
     <<: *service
+    # One Node process runs its code on one core, so run several. State they share is in Redis.
+    deploy: { replicas: "${GATEWAY_REPLICAS:-3}" }
     command: [node, dist/apps/gateway/main.js]
     environment:
       <<: *db

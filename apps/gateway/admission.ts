@@ -26,11 +26,11 @@ return wait`;
  * Waiting room, one per flash product. Tokens refill at the admission rate; the first
  * floor(tokens) places in line may enter. Everyone else keeps their place and is told when
  * to come back. Callers who stop coming back are dropped so they cannot block the line.
- * Returns 0 if admitted, otherwise the seconds to wait.
+ * Returns -1 if the product is not a flash sale, 0 if admitted, otherwise the seconds to wait.
  * KEYS: flag, queue, last seen, sequence, bucket, admitted
  */
 const QUEUE = `
-if redis.call('EXISTS', KEYS[1]) == 0 and ARGV[5] == '0' then return 0 end
+if redis.call('EXISTS', KEYS[1]) == 0 and ARGV[5] == '0' then return -1 end
 local user, rate, burst, idle = ARGV[1], tonumber(ARGV[2]), tonumber(ARGV[3]), tonumber(ARGV[4])
 if redis.call('SISMEMBER', KEYS[6], user) == 1 then return 0 end
 local t = redis.call('TIME')
@@ -151,8 +151,9 @@ export class Admission implements OnApplicationShutdown {
       if (this.flash.has(item)) throw this.refuse('reserve', 'waiting_room_unavailable', 1, res);
       return;
     }
+    // Any instance may have run eval setup, so each learns flash products from Redis.
+    if (wait >= 0) this.flash.add(item);
     if (wait > 0) {
-      this.flash.add(item);
       throw this.refuse('reserve', 'waiting_room', wait, res);
     }
   }

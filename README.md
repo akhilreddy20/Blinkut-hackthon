@@ -17,6 +17,8 @@ npm run up           # everything, behind https://localhost
 ```
 
 `npm test` uses its own database (`blinkut_test`) and Redis database, so a running stack does not disturb it.
+The gateway runs as 3 replicas behind Caddy (`GATEWAY_REPLICAS` in `.env` changes that), because one Node process uses one core for its own code. No capacity gain from this has been measured yet.
+
 With the stack up, `npm run race` fires 500 concurrent reserves at 100 units through the gateway,
 and `npm run flow` takes 20 buyers from reserve to a paid order.
 
