@@ -52,7 +52,7 @@ STEPS.forEach((rate, i) => {
       startTime: `${i * (SECONDS + 10)}s`,
       gracefulStop: '8s',
       // A shopper waits on payment and polls, so holds a virtual user far longer than a browser.
-      preAllocatedVUs: Math.min(MAX_VUS, name === 'buy' ? perSecond * 2 + 20 : Math.ceil(perSecond / 4) + 10),
+      preAllocatedVUs: Math.min(MAX_VUS, name === 'buy' ? perSecond * 5 : Math.ceil(perSecond / 4) + 10),
       maxVUs: Math.min(MAX_VUS, perSecond * 6 + 50),
       tags: { step: String(rate) },
     };
