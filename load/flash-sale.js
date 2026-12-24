@@ -64,6 +64,7 @@ STEPS.forEach((rate, i) => {
   thresholds[`http_req_failed{step:${rate}}`] = ['rate>=0'];
   thresholds[`refused_429{step:${rate},reason:busy}`] = ['count>=0'];
   thresholds[`refused_429{step:${rate},reason:upstream_unavailable}`] = ['count>=0'];
+  thresholds[`refused_429{step:${rate},reason:waiting_room_unavailable}`] = ['count>=0'];
 });
 for (const name of ENDPOINTS) {
   thresholds[`http_req_duration{name:${name}}`] = ['max>=0'];
@@ -186,8 +187,11 @@ export function handleSummary(data) {
     const errorRate = values(`http_req_failed{step:${rate}}`).rate || 0;
     const dropped = count(`dropped_iterations{scenario:browse_${rate}}`) + count(`dropped_iterations{scenario:buy_${rate}}`);
     const ran = count(`iterations{scenario:browse_${rate}}`) + count(`iterations{scenario:buy_${rate}}`);
-    const shed =
-      count(`refused_429{step:${rate},reason:busy}`) + count(`refused_429{step:${rate},reason:upstream_unavailable}`);
+    // Refused because something was overloaded or down, not because of a limit or the queue.
+    const shed = ['busy', 'upstream_unavailable', 'waiting_room_unavailable'].reduce(
+      (sum, reason) => sum + count(`refused_429{step:${rate},reason:${reason}}`),
+      0,
+    );
     const broke =
       errorRate > 0.01 || (duration['p(95)'] || 0) > 2000 || shed > requests * 0.01 || dropped > (ran + dropped) * 0.01;
     if (broke && firstBad === undefined) firstBad = rate;
