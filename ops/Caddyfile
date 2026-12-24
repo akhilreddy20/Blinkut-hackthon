@@ -1,14 +1,29 @@
+# Looks up every gateway replica and takes them in turn.
+(gateway) {
+	reverse_proxy {
+		dynamic a gateway 3000 {
+			refresh 5s
+		}
+		lb_policy round_robin
+	}
+}
+
 {$DOMAIN} {
 	# Internal routes are never published.
 	@api path /api/*
 	handle @api {
-		# Looks up every gateway replica and takes them in turn.
-		reverse_proxy {
-			dynamic a gateway 3000 {
-				refresh 5s
-			}
-			lb_policy round_robin
-		}
+		import gateway
+	}
+	handle {
+		respond 404
+	}
+}
+
+# Plain HTTP for scripts on this machine. Published only by docker-compose.override.yml, on loopback.
+:3000 {
+	@api path /api/*
+	handle @api {
+		import gateway
 	}
 	handle {
 		respond 404
