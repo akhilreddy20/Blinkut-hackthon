@@ -99,8 +99,10 @@ services:
 
   checkout:
     <<: *service
+    # Several, like the gateway. They share work through Postgres: leases, SKIP LOCKED and one relay at a time.
+    deploy: { replicas: "${CHECKOUT_REPLICAS:-2}" }
     command: [node, dist/apps/checkout/main.js]
-    environment: { <<: *db, SERVICE_NAME: checkout, KAFKA_BROKERS: "redpanda:9092", WEBHOOK_SECRET: "${WEBHOOK_SECRET:?run npm run env:init}", INVENTORY_URL: "http://inventory:3002", PAYMENTS_URL: "http://payment-mock:3004", DB_POOL_MAX: "${CHECKOUT_DB_POOL_MAX:-50}" }
+    environment: { <<: *db, SERVICE_NAME: checkout, KAFKA_BROKERS: "redpanda:9092", WEBHOOK_SECRET: "${WEBHOOK_SECRET:?run npm run env:init}", INVENTORY_URL: "http://inventory:3002", PAYMENTS_URL: "http://payment-mock:3004", DB_POOL_MAX: "${CHECKOUT_DB_POOL_MAX:-25}" }
     healthcheck: { <<: *health, test: [CMD, wget, -qO-, "http://127.0.0.1:3003/readyz"] }
 
   payment-mock:

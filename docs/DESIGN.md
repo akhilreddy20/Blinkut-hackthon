@@ -111,7 +111,7 @@ CREATE TABLE payments.payments (
 CREATE TABLE notification.inbox (event_id uuid PRIMARY KEY, processed_at timestamptz NOT NULL DEFAULT now());
 ```
 
-Phase 3 added columns for the order lease, retries and provider scheduling, and the mock provider's delivery queue: see [`db/migrations/002_checkout_payments.sql`](../db/migrations/002_checkout_payments.sql). Only the holder of an order's 30 s lease moves it, so two workers cannot reach different verdicts.
+Phase 3 added columns for the order lease, retries and provider scheduling, and the mock provider's delivery queue: see [`db/migrations/002_checkout_payments.sql`](../db/migrations/002_checkout_payments.sql). Only the holder of an order's 30 s lease moves it, so two workers cannot reach different verdicts. The time a lease runs out is also the proof of holding it: every move names it, so a worker that has lost its lease changes nothing and the work is tried again. The write that ends a step gives the lease back.
 
 ### The reserve statement
 
@@ -138,6 +138,10 @@ WITH s AS (
 )
 SELECT id FROM r
 ```
+
+Order moves in Checkout work the same way: one statement changes the order and writes its event.
+
+**Prepared statements.** Every statement with parameters is prepared once per connection, because Postgres spent as long planning these short statements as running them. A plan made while a table is almost empty can be wrong once a sale has filled it, so `random_page_cost` is 1.1 and `autovacuum_naptime` 10 s: index lookups win from the second page on, and new statistics replace old plans within seconds. After a migration that changes a table, restart the services that read it.
 
 ## 4. State machines
 
@@ -191,6 +195,7 @@ sequenceDiagram
   C->>C: order = CONFIRMED + outbox row
 ```
 
+- A webhook is stored already claimed by the process that received it, which applies it straight away. If that process dies, a worker takes the event up when its 10 s claim runs out.
 - Same key and body: return the original order. Same key, different body: 422. Different key, same reservation: 409.
 - A reconciler picks up orders stuck in PENDING or PAYING, queries the provider, and repeats the charge under the same key only if the provider has none.
 
@@ -225,6 +230,8 @@ Order of checks on reserve: auth, per-user token bucket, sold-out flag (409 at o
 - **Defaults:** B at least 1000, so a 500-request concurrency test reaches Postgres instead of being queued. Both are env settings.
 - **Sold-out flag:** written with the stock version so an older write cannot close a reopened gate; short TTL as a backstop.
 - **Gateway replicas:** `GATEWAY_REPLICAS` processes (default 3). Rate limits, queues and flags are in Redis and so shared; in-flight limits and circuit breakers are per replica. An instance learns a flash product from Redis on its first reserve for it; until then, if Redis is away, it does not know to fail closed for it unless `FLASH_PRODUCTS` lists it.
+- **Checkout replicas:** `CHECKOUT_REPLICAS` processes (default 2). They share work through Postgres: order leases, `SKIP LOCKED` for stored webhooks, and an advisory lock that lets one relay publish at a time. Gauges read from Postgres are the same on every replica, so dashboards take their maximum, not their sum.
+- **Calls between services:** at most 64 reused connections to each replica. The service name is looked up every second and its replicas take turns. A refused connection is tried again on the next replica, which is safe because no service saw the request.
 - **Shedding:** bounded in-flight requests per route and gateway instance (reserve 1000, checkout 500, reads 1000) and a capped DB pool; excess gets 429 + `Retry-After`. Timeouts on service calls; a circuit opens after 20 failures in a row and probes again after 2 s. A 429 from a service is not a failure. The webhook route has no limit of its own.
 - **Product list:** served from the read model through a cache with single-flight and stale-while-revalidate. Lists older than 2 s are reloaded before serving (the old one only if that fails); event invalidation is coalesced to one reload per store per 200 ms, so a hot product cannot flush the cache thousands of times a second. It does not call Inventory.
 

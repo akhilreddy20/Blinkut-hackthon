@@ -50,7 +50,8 @@ export function createOpsServer(sources = new Sources()): McpServer {
       description:
         'A PromQL range query. Series include http_requests_total{job,route,status}, http_request_duration_seconds, ' +
         'gateway_refused_total{route,reason}, inventory_oversold_units, outbox_pending, outbox_oldest_age_seconds, ' +
-        'consumer_lag_messages, waiting_room_depth, webhook_inbox_pending, checkout_orders, circuit_open.',
+        'consumer_lag_messages, waiting_room_depth, webhook_inbox_pending, checkout_orders, circuit_open. ' +
+        'Gateway and checkout run several replicas: sum their counters, but take max of the gauges, which all read the same source.',
       inputSchema: { ...window, query: z.string().min(1).max(1000) },
       annotations: readOnly,
     },

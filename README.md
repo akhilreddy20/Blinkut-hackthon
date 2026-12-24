@@ -17,7 +17,7 @@ npm run up           # everything, behind https://localhost
 ```
 
 `npm test` uses its own database (`blinkut_test`) and Redis database, so a running stack does not disturb it.
-The gateway runs as 3 replicas behind Caddy (`GATEWAY_REPLICAS` in `.env` changes that), because one Node process uses one core for its own code. No capacity gain from this has been measured yet.
+The gateway runs as 3 replicas and checkout as 2 (`GATEWAY_REPLICAS` and `CHECKOUT_REPLICAS` in `.env`), because one Node process uses one core for its own code.
 
 With the stack up, `npm run race` fires 500 concurrent reserves at 100 units through the gateway,
 and `npm run flow` takes 20 buyers from reserve to a paid order.
@@ -39,6 +39,7 @@ npm run load:smoke     # 20 arrivals/s for 20 s: does the script work?
 npm run load:review    # 200 arrivals/s for 60 s: small profile for reviewers
 npm run load:ramp      # 250 to 3,000 arrivals/s, 60 s per step, about 8 minutes
 npm run load:verify    # oversell check in the database, for the latest run
+npm run load:diagnose  # the review profile, recording CPU, database waits and logs while it runs, then the check
 ```
 
 To test a deployed site, set the address first: `$env:BASE_URL="https://your.domain"`. Run k6 on a different machine from the app, and run `load:verify` on the app machine with the store id the report prints. Remove the variable afterwards with `Remove-Item Env:BASE_URL`.

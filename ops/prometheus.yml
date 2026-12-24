@@ -3,10 +3,10 @@ global:
   evaluation_interval: 5s
 
 scrape_configs:
-  # One target per gateway replica, found through Docker's DNS.
+  # Services with replicas: one target each, found through Docker's DNS.
   - { job_name: gateway, dns_sd_configs: [{ names: [gateway], type: A, port: 3000, refresh_interval: 5s }] }
   - { job_name: catalog, static_configs: [{ targets: ["catalog:3001"] }] }
   - { job_name: inventory, static_configs: [{ targets: ["inventory:3002"] }] }
-  - { job_name: checkout, static_configs: [{ targets: ["checkout:3003"] }] }
+  - { job_name: checkout, dns_sd_configs: [{ names: [checkout], type: A, port: 3003, refresh_interval: 5s }] }
   - { job_name: payment-mock, static_configs: [{ targets: ["payment-mock:3004"] }] }
   - { job_name: notification, static_configs: [{ targets: ["notification:3005"] }] }

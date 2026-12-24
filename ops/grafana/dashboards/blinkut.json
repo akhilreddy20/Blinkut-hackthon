@@ -384,7 +384,7 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "outbox_pending",
+     "expr": "max by (outbox) (outbox_pending)",
      "legendFormat": "{{outbox}}"
     }
    ]
@@ -425,7 +425,7 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "webhook_inbox_pending",
+     "expr": "max(webhook_inbox_pending)",
      "legendFormat": "webhooks"
     }
    ]
@@ -457,7 +457,7 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "checkout_orders",
+     "expr": "max by (status) (checkout_orders)",
      "legendFormat": "{{status}}"
     }
    ]
