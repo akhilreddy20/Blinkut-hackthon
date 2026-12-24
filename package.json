@@ -16,6 +16,7 @@
     "load:smoke": "node scripts/load.js smoke",
     "load:review": "node scripts/load.js review",
     "load:ramp": "node scripts/load.js ramp",
+    "load:diagnose": "node scripts/load-diagnose.js",
     "load:verify": "node scripts/load-verify.js",
     "obs:check": "npm run build && node scripts/obs-check.js",
     "ops-mcp": "node dist/apps/ops-mcp/main.js",
