@@ -1,24 +1,32 @@
 import { Breaker, CircuitOpen } from '../../libs/common/breaker';
 import { env, envInt } from '../../libs/common/config';
 import { CORRELATION_HEADER, correlationId } from '../../libs/common/context';
+import { send } from '../../libs/common/outbound';
 
-async function call(breaker: Breaker, url: string, init: { method?: string; headers?: Record<string, string>; body?: unknown } = {}) {
-  const send = async () => {
-    const res = await fetch(url, {
-    method: init.method ?? 'GET',
-    headers: {
-      'content-type': 'application/json',
-      [CORRELATION_HEADER]: correlationId() ?? '',
-      ...init.headers,
-    },
-    body: init.body === undefined ? undefined : JSON.stringify(init.body),
-    signal: AbortSignal.timeout(envInt('CALL_TIMEOUT_MS', 2000)),
-  });
-    const body = (await res.json().catch(() => ({}))) as Record<string, any>;
-    return { status: res.status, body };
+function parseJson(body: Buffer): Record<string, any> {
+  try {
+    return JSON.parse(body.toString('utf8'));
+  } catch {
+    return {};
+  }
+}
+
+async function call(
+  breaker: Breaker,
+  url: string,
+  init: { method?: 'POST'; headers?: Record<string, string>; body?: unknown } = {},
+) {
+  const attempt = async () => {
+    const reply = await send(url, {
+      method: init.method ?? 'GET',
+      headers: { 'content-type': 'application/json', [CORRELATION_HEADER]: correlationId() ?? '', ...init.headers },
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      timeoutMs: envInt('CALL_TIMEOUT_MS', 2000),
+    });
+    return { status: reply.status, body: parseJson(reply.body) };
   };
   try {
-    return await breaker.run(send, (reply) => reply.status >= 500);
+    return await breaker.run(attempt, (reply) => reply.status >= 500);
   } catch (err) {
     // The order stays where it is and the reconciler picks it up.
     if (err instanceof CircuitOpen) throw new Retryable(err.message);

@@ -3,6 +3,7 @@ import type { Pool } from 'pg';
 import { env, envInt } from '../../libs/common/config';
 import { CORRELATION_HEADER } from '../../libs/common/context';
 import { log } from '../../libs/common/logger';
+import { send } from '../../libs/common/outbound';
 import { signWebhook } from '../../libs/common/signature';
 import { PaymentWebhook, SIGNATURE_HEADER } from '../../libs/contracts';
 
@@ -106,7 +107,7 @@ export class Provider {
       rows.map(async (d) => {
         const body = Buffer.from(d.body);
         try {
-          const res = await fetch(env('WEBHOOK_URL', 'http://127.0.0.1:3000/api/payments/webhook'), {
+          const res = await send(env('WEBHOOK_URL', 'http://127.0.0.1:3000/api/payments/webhook'), {
             method: 'POST',
             headers: {
               'content-type': 'application/json',
@@ -114,10 +115,9 @@ export class Provider {
               [CORRELATION_HEADER]: d.correlation_id,
             },
             body,
-            signal: AbortSignal.timeout(3000),
+            timeoutMs: 3000,
           });
-          await res.arrayBuffer();
-          if (!res.ok) return;
+          if (res.status < 200 || res.status > 299) return;
           await this.db.query('UPDATE payments.deliveries SET delivered_at = now() WHERE id = $1', [d.id]);
         } catch (err) {
           log.warn({ err: (err as Error).message }, 'webhook delivery failed, will retry');

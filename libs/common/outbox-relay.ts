@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
 import type { Bus } from './bus';
 
+const BATCH = 500;
 const LOCKS = { inventory: 727101, checkout: 727102 } as const;
 
 /**
@@ -16,7 +17,7 @@ export class OutboxRelay {
     private readonly afterPublish: () => void = () => {},
   ) {}
 
-  async runOnce(limit = 500): Promise<number> {
+  async runOnce(limit = BATCH): Promise<number> {
     const tx = await this.db.connect();
     let broken: Error | undefined;
     try {
@@ -48,7 +49,10 @@ export class OutboxRelay {
 
   async drain(): Promise<number> {
     let total = 0;
-    for (let sent = await this.runOnce(); sent > 0; sent = await this.runOnce()) total += sent;
+    let sent: number;
+    // Only a full batch means more is waiting; anything newer goes out on the next tick.
+    do total += sent = await this.runOnce();
+    while (sent === BATCH);
     return total;
   }
 }

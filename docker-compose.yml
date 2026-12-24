@@ -22,8 +22,10 @@ services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
-    # Room for every service's pool at once (the default of 100 is too tight).
-    command: [postgres, -c, max_connections=200]
+    # Connections: room for every service's pool at once (the default of 100 is too tight).
+    # The other two keep prepared plans right while a sale grows the tables from almost nothing:
+    # index lookups are priced for SSDs, and statistics are refreshed every 10 s instead of 60 s.
+    command: [postgres, -c, max_connections=200, -c, random_page_cost=1.1, -c, autovacuum_naptime=10s]
     environment:
       POSTGRES_DB: blinkut
       POSTGRES_PASSWORD: ${PGADMIN_PASSWORD:?run npm run env:init}
