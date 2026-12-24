@@ -22,6 +22,8 @@ services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    # Room for every service's pool at once (the default of 100 is too tight).
+    command: [postgres, -c, max_connections=200]
     environment:
       POSTGRES_DB: blinkut
       POSTGRES_PASSWORD: ${PGADMIN_PASSWORD:?run npm run env:init}
@@ -96,7 +98,7 @@ services:
   checkout:
     <<: *service
     command: [node, dist/apps/checkout/main.js]
-    environment: { <<: *db, SERVICE_NAME: checkout, KAFKA_BROKERS: "redpanda:9092", WEBHOOK_SECRET: "${WEBHOOK_SECRET:?run npm run env:init}", INVENTORY_URL: "http://inventory:3002", PAYMENTS_URL: "http://payment-mock:3004", DB_POOL_MAX: "20" }
+    environment: { <<: *db, SERVICE_NAME: checkout, KAFKA_BROKERS: "redpanda:9092", WEBHOOK_SECRET: "${WEBHOOK_SECRET:?run npm run env:init}", INVENTORY_URL: "http://inventory:3002", PAYMENTS_URL: "http://payment-mock:3004", DB_POOL_MAX: "${CHECKOUT_DB_POOL_MAX:-50}" }
     healthcheck: { <<: *health, test: [CMD, wget, -qO-, "http://127.0.0.1:3003/readyz"] }
 
   payment-mock:
