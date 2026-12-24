@@ -8,6 +8,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { Pool } from 'pg';
 import { createCheckout } from '../apps/checkout/app';
 import { CheckoutService } from '../apps/checkout/checkout.service';
+import { InventoryClient } from '../apps/checkout/clients';
 import { createGateway } from '../apps/gateway/app';
 import { createInventory } from '../apps/inventory/app';
 import { InventoryService, Item } from '../apps/inventory/inventory.service';
@@ -319,6 +320,76 @@ test('late payment after sell-out: cancelled, refunded once, never oversold', as
   assert.deepEqual([order.status, order.refund_status], ['CANCELLED', 'DONE']);
   assert.equal((await paymentsFor(body.id))[0].refunded, true);
   assert.equal(await available(b.item), 0);
+  const { rows } = await orderDb.query("SELECT envelope FROM checkout.outbox WHERE envelope->>'aggregate_id' = $1 ORDER BY id", [body.id]);
+  assert.deepEqual(rows.map((r) => [r.envelope.type, r.envelope.aggregate_version]), [
+    ['order.created', 2],
+    ['order.cancelled', 3],
+    ['order.refunded', 4],
+  ]);
+  for (const r of rows) envelopeSchema(r.envelope.type as EventType).parse(r.envelope);
+});
+
+test('a worker that lost its lease can neither move the order nor free it for others', async () => {
+  const b = await buyer();
+  const { body } = await api(b.user, b.reservation);
+  const theirs = new Date(Date.now() + 30_000);
+  // By the time Inventory answers this worker, its lease has run out and another worker holds the order.
+  class SlowInventory extends InventoryClient {
+    override async confirm(reservationId: string, orderId: string) {
+      const result = await super.confirm(reservationId, orderId);
+      await orderDb.query('UPDATE checkout.orders SET locked_until = $2 WHERE id = $1', [orderId, theirs]);
+      return result;
+    }
+  }
+  const slow = new CheckoutService(orderDb, new SlowInventory());
+  const e = await event(body.id, 'payment.succeeded');
+  const raw = Buffer.from(JSON.stringify(e));
+  assert.equal(await slow.receive(e, raw), true);
+  await slow.applyStored(e.event_id, raw);
+
+  const order = await orderOf(body.id);
+  assert.deepEqual([order.status, order.locked_until?.getTime()], ['PAYING', theirs.getTime()]);
+  const inbox = async () =>
+    (await orderDb.query('SELECT processed_at, last_error FROM checkout.webhook_inbox WHERE event_id = $1', [e.event_id])).rows[0];
+  assert.deepEqual(await inbox(), { processed_at: null, last_error: 'lost the lease on the order' });
+
+  // The other worker lets go; the event is tried again and takes effect once.
+  await orderDb.query('UPDATE checkout.orders SET locked_until = NULL WHERE id = $1', [body.id]);
+  await orderDb.query('UPDATE checkout.webhook_inbox SET next_attempt_at = now() WHERE event_id = $1', [e.event_id]);
+  await drain();
+  assert.equal((await orderOf(body.id)).status, 'CONFIRMED');
+  assert.equal(await available(b.item), 4);
+});
+
+test('an event stored just before a crash is applied by a worker later', async () => {
+  const b = await buyer();
+  const { body } = await api(b.user, b.reservation);
+  const e = await event(body.id, 'payment.succeeded');
+  await checkout.receive(e, Buffer.from(JSON.stringify(e))); // the process dies here
+  await checkout.processInbox();
+  assert.equal((await orderOf(body.id)).status, 'PAYING', 'still claimed by the process that stored it');
+  await orderDb.query('UPDATE checkout.webhook_inbox SET next_attempt_at = now() WHERE event_id = $1', [e.event_id]);
+  await drain();
+  assert.equal((await orderOf(body.id)).status, 'CONFIRMED');
+});
+
+test('a webhook for an order still PENDING waits and does not hold the reconciler back', async () => {
+  const b = await buyer();
+  const url = process.env.INVENTORY_URL!;
+  process.env.INVENTORY_URL = 'http://127.0.0.1:1';
+  const { body } = await api(b.user, b.reservation);
+  process.env.INVENTORY_URL = url;
+  assert.equal(body.status, 'PENDING');
+  const touched = async () => (await orderDb.query('SELECT updated_at FROM checkout.orders WHERE id = $1', [body.id])).rows[0].updated_at.getTime();
+  const before = await touched();
+  const early = await event(body.id, 'payment.succeeded', { payment_id: 'pay_early', amount_paise: 9900 });
+  assert.equal((await deliver(early)).status, 200);
+  await new Promise((done) => setTimeout(done, 300));
+  await checkout.processInbox();
+  assert.equal(await touched(), before, 'retries must not make the order look recently worked on');
+  await checkout.reconcile(0);
+  await drain();
+  assert.equal((await orderOf(body.id)).status, 'CONFIRMED');
 });
 
 test('a lost webhook is recovered by asking the provider', async () => {

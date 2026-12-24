@@ -36,7 +36,7 @@ class Workers implements OnApplicationBootstrap, OnApplicationShutdown {
     ]);
     this.stops = [
       startRelay(this.db, 'checkout'),
-      // Full batches follow each other at once; pausing between them capped throughput.
+      // For what was not applied on arrival. After an outage, full batches follow each other without a pause.
       startWorker('webhook-inbox', interval, async () => {
         while ((await this.service.processInbox(INBOX_BATCH)) === INBOX_BATCH);
       }),

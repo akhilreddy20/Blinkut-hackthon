@@ -63,7 +63,7 @@ export class CheckoutController {
     const stored = await this.service.receive(event, raw);
     log.info({ order_id: event.order_id, event_id: event.event_id, type: event.type, duplicate: !stored }, 'webhook received');
     // Apply straight away; the worker retries anything this misses.
-    if (stored) setImmediate(() => void this.service.processInbox().catch(() => {}));
+    if (stored) setImmediate(() => void this.service.applyStored(event.event_id, raw));
     return { received: true, duplicate: !stored };
   }
 }
