@@ -28,6 +28,23 @@ The list is incomplete while the rebuild runs.
 
 `npm run down` stops it.
 
+## Load test
+
+k6 runs in Docker, so there is nothing to install. Each run calls eval setup (`EVAL_ENABLED=true`), then browses, reserves, checks out and polls.
+
+```powershell
+npm run load:smoke     # 20 arrivals/s for 20 s: does the script work?
+npm run load:review    # 200 arrivals/s for 60 s: small profile for reviewers
+npm run load:ramp      # 250 to 3,000 arrivals/s, 60 s per step, about 8 minutes
+npm run load:verify    # oversell check in the database, for the latest run
+```
+
+To test a deployed site, set the address first: `$env:BASE_URL="https://your.domain"`. Run k6 on a different machine from the app, and run `load:verify` on the app machine with the store id the report prints. Remove the variable afterwards with `Remove-Item Env:BASE_URL`.
+
+Settings: `STEPS`, `STEP_SECONDS`, `USERS`, `STOCK` (per product), `PRODUCTS`, `CHECKOUT_RATIO`, `MAX_VUS`. With 20 products the waiting room (500 admissions per second per product) is hardly reached; use `PRODUCTS=1` to exercise it.
+
+Reports are written to `load/results/` (not committed). "Arrivals" counts browse and reserve requests; checkouts and order polls come on top, so read the achieved RPS column. No capacity figures are published yet.
+
 ## Observability
 
 `npm run up` also starts Prometheus (9090), Loki (3100), Alloy and Grafana, all bound to 127.0.0.1.
