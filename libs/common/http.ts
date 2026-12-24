@@ -7,6 +7,7 @@ import { CORRELATION_HEADER, runWithCorrelation, sanitiseCorrelationId } from '.
 import { createPool, DB } from './db';
 import { log, nestLogger } from './logger';
 import { Metrics } from './metrics';
+import { limitOutboundConnections } from './outbound';
 
 @Controller()
 export class HealthController {
@@ -100,6 +101,7 @@ export async function createApp(
 }
 
 export async function listen(app: NestExpressApplication, port: number): Promise<void> {
+  limitOutboundConnections();
   await app.listen(port, '0.0.0.0');
   log.info({ port }, 'service listening');
 }
