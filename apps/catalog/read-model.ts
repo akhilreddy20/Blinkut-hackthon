@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { runWithCorrelation } from '../../libs/common/context';
 import { log } from '../../libs/common/logger';
 import { envelopeSchema, Id } from '../../libs/contracts';
 
@@ -34,7 +35,11 @@ export class ReadModel {
     }
     const [storeId, productId] = event.aggregate_id.split(':');
     if (!Id.safeParse(storeId).success || !Id.safeParse(productId).success) return false;
-    return this.put(storeId, productId, event.payload.available, event.aggregate_version);
+    const applied = await this.put(storeId, productId, event.payload.available, event.aggregate_version);
+    runWithCorrelation(event.correlation_id, () =>
+      log.debug({ type: event.type, store_id: storeId, product_id: productId, applied }, 'stock event'),
+    );
+    return applied;
   }
 
   async put(storeId: string, productId: string, available: number, version: number): Promise<boolean> {

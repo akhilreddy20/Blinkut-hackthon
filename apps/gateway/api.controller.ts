@@ -26,7 +26,10 @@ export class ApiController {
     const { store_id, product_id } = request;
     // Order matters: cheapest refusals first, and sold out never queues.
     await this.admission.rateLimit('reserve', req.userId, req.ip ?? '', res);
-    if (await this.admission.isSoldOut(store_id, product_id)) throw new ConflictException({ error: 'sold_out' });
+    if (await this.admission.isSoldOut(store_id, product_id)) {
+      this.admission.soldOut('reserve');
+      throw new ConflictException({ error: 'sold_out' });
+    }
     await this.admission.waitingRoom(store_id, product_id, req.userId, res);
     return this.admission.bounded('reserve', envInt('MAX_IN_FLIGHT_RESERVE', 1000), res, () =>
       forward(res, {

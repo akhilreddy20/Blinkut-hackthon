@@ -120,7 +120,51 @@ services:
     depends_on:
       gateway: { condition: service_healthy }
 
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    restart: unless-stopped
+    command: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.retention.time=7d]
+    volumes:
+      - ./ops/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+
+  loki:
+    image: grafana/loki:3.7.9
+    restart: unless-stopped
+    command: [-config.file=/etc/loki/loki.yml]
+    volumes:
+      - ./ops/loki.yml:/etc/loki/loki.yml:ro
+      - lokidata:/loki
+
+  alloy:
+    image: grafana/alloy:v1.23.0
+    restart: unless-stopped
+    command: [run, /etc/alloy/config.alloy, --storage.path=/var/lib/alloy/data]
+    volumes:
+      - ./ops/alloy.config:/etc/alloy/config.alloy:ro
+      # Needed to find containers and read their logs. It gives Alloy control of Docker.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloydata:/var/lib/alloy/data
+    depends_on: [loki]
+
+  grafana:
+    image: grafana/grafana:13.3.4
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?run npm run env:init}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/blinkut.json
+    volumes:
+      - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    depends_on: [prometheus, loki]
+
 volumes:
   pgdata:
   redpandadata:
   caddydata:
+  promdata:
+  lokidata:
+  alloydata:
+  grafanadata:

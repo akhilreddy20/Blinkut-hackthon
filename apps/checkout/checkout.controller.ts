@@ -5,6 +5,7 @@ import {
 import type { Request } from 'express';
 import { z } from 'zod';
 import { env } from '../../libs/common/config';
+import { log } from '../../libs/common/logger';
 import { verifyWebhook } from '../../libs/common/signature';
 import { parse } from '../../libs/common/validate';
 import { CheckoutRequest, IdempotencyKey, PaymentWebhook, SIGNATURE_HEADER } from '../../libs/contracts';
@@ -58,7 +59,9 @@ export class CheckoutController {
     } catch {
       throw new BadRequestException({ error: 'invalid_json' });
     }
-    const stored = await this.service.receive(parse(PaymentWebhook, json), raw);
+    const event = parse(PaymentWebhook, json);
+    const stored = await this.service.receive(event, raw);
+    log.info({ order_id: event.order_id, event_id: event.event_id, type: event.type, duplicate: !stored }, 'webhook received');
     // Apply straight away; the worker retries anything this misses.
     if (stored) setImmediate(() => void this.service.processInbox().catch(() => {}));
     return { received: true, duplicate: !stored };

@@ -3,6 +3,7 @@ import { Kafka, logLevel, Partitioners, Producer } from 'kafkajs';
 import { TOPICS } from '../contracts';
 import { env, envInt } from './config';
 import { log } from './logger';
+import type { Metrics } from './metrics';
 
 export interface OutboundRecord {
   topic: string;
@@ -21,6 +22,8 @@ export interface Bus {
   /** Feeds a topic from the beginning up to where it ended when called. */
   replay(topic: string, handler: Handler): Promise<number>;
   deleteTopics(): Promise<void>;
+  /** Messages the group has not yet processed, per topic. */
+  lag(groupId: string, topics: string[]): Promise<{ topic: string; lag: number }[]>;
   close(): Promise<void>;
 }
 
@@ -64,6 +67,30 @@ export function createBus(): Bus {
 
   return {
     ensureTopics,
+
+    async lag(groupId, topics) {
+      const admin = kafka.admin();
+      await admin.connect();
+      try {
+        const committed = await admin.fetchOffsets({ groupId: prefix + groupId, topics: topics.map(name) });
+        return await Promise.all(
+          topics.map(async (topic) => {
+            const done = new Map(
+              committed.find((c) => c.topic === name(topic))?.partitions.map((p) => [p.partition, Number(p.offset)]),
+            );
+            const ends = await admin.fetchTopicOffsets(name(topic));
+            // No committed offset is -1: everything still in the topic is waiting.
+            const lag = ends.reduce((sum, p) => {
+              const at = done.get(p.partition) ?? -1;
+              return sum + Math.max(0, Number(p.high) - (at < 0 ? Number(p.low) : at));
+            }, 0);
+            return { topic, lag };
+          }),
+        );
+      } finally {
+        await admin.disconnect();
+      }
+    },
 
     async publish(records) {
       await ensureTopics();
@@ -202,4 +229,11 @@ export function keepConsuming(bus: Bus, groupId: string, topics: string[], handl
     await starting;
     await stop?.();
   };
+}
+
+/** Publishes consumer lag for one group, read from the broker at scrape time. */
+export function lagMetric(metrics: Metrics, bus: Bus, groupId: string, topics: string[]): void {
+  metrics.gauge('consumer_lag_messages', 'Messages waiting for a consumer group', ['group', 'topic'], async () =>
+    (await bus.lag(groupId, topics)).map(({ topic, lag }) => [{ group: groupId, topic }, lag]),
+  );
 }

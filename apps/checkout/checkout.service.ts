@@ -229,9 +229,13 @@ export class CheckoutService {
       const order = await this.lease(id);
       if (!order) continue;
       try {
-        await runWithCorrelation(order.correlation_id, () => this.recover(order));
-      } catch (err) {
-        log.warn({ err: (err as Error).message, order_id: id }, 'reconcile failed, will retry');
+        await runWithCorrelation(order.correlation_id, async () => {
+          try {
+            await this.recover(order);
+          } catch (err) {
+            log.warn({ err: (err as Error).message, order_id: id }, 'reconcile failed, will retry');
+          }
+        });
       } finally {
         // Touching the row puts it at the back of the queue, so one stuck order cannot starve the rest.
         await this.db.query('UPDATE checkout.orders SET updated_at = now(), locked_until = NULL WHERE id = $1', [id]);
@@ -325,6 +329,14 @@ export class CheckoutService {
         ]);
       }
       await tx.query('COMMIT');
+      if (o) {
+        runWithCorrelation(o.correlation_id, () =>
+          log.info(
+            { order_id: o.id, reservation_id: o.reservation_id, status: o.status, event: type, reason: o.cancel_reason ?? undefined },
+            'order changed',
+          ),
+        );
+      }
       return o;
     } catch (err) {
       await tx.query('ROLLBACK').catch(() => {});

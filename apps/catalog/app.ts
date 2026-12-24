@@ -1,10 +1,11 @@
 import { Body, Controller, Get, HttpCode, Inject, Injectable, Module, OnApplicationBootstrap, OnApplicationShutdown, Param, Post } from '@nestjs/common';
 import type { Pool } from 'pg';
 import { z } from 'zod';
-import { createBus, keepConsuming } from '../../libs/common/bus';
+import { createBus, keepConsuming, lagMetric } from '../../libs/common/bus';
 import { envInt } from '../../libs/common/config';
 import { DB } from '../../libs/common/db';
 import { CoreModule, createApp } from '../../libs/common/http';
+import { Metrics } from '../../libs/common/metrics';
 import { parse } from '../../libs/common/validate';
 import { Id, TOPICS } from '../../libs/contracts';
 import { Cache } from './cache';
@@ -54,11 +55,16 @@ class CatalogController {
 class Consumer implements OnApplicationBootstrap, OnApplicationShutdown {
   private stop: () => Promise<void> = async () => {};
 
-  constructor(private readonly catalog: Catalog) {}
+  constructor(
+    private readonly catalog: Catalog,
+    private readonly metrics: Metrics,
+  ) {}
 
   onApplicationBootstrap() {
     if (!envInt('WORKER_INTERVAL_MS', 500)) return;
-    this.stop = keepConsuming(createBus(), 'catalog-readmodel', [TOPICS.stock], async (value) => {
+    const bus = createBus();
+    lagMetric(this.metrics, bus, 'catalog-readmodel', [TOPICS.stock]);
+    this.stop = keepConsuming(bus, 'catalog-readmodel', [TOPICS.stock], async (value) => {
       await this.catalog.model.apply(value);
     });
   }

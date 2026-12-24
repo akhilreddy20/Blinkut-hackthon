@@ -4,6 +4,8 @@ import type { Response } from 'express';
 import { envInt } from '../../libs/common/config';
 import { gateKey } from '../../libs/common/keys';
 import { log } from '../../libs/common/logger';
+import { Metrics } from '../../libs/common/metrics';
+import { openCircuits } from './proxy';
 
 export const REDIS = Symbol('REDIS');
 
@@ -65,7 +67,7 @@ return wait`;
 const roomKeys = (storeId: string, productId: string) =>
   ['flash', 'queue', 'seen', 'seq', 'bucket', 'admitted'].map((part) => `wr:{${storeId}:${productId}}:${part}`);
 
-export const tooMany = (error: string, retryAfterSeconds: number, res: Response) => {
+const tooMany = (error: string, retryAfterSeconds: number, res: Response) => {
   res.setHeader('retry-after', String(retryAfterSeconds));
   return new HttpException({ error }, 429);
 };
@@ -76,7 +78,32 @@ export class Admission implements OnApplicationShutdown {
   private readonly flash = new Set((process.env.FLASH_PRODUCTS ?? '').split(',').filter(Boolean));
   private readonly inFlight = new Map<string, number>();
 
-  constructor(@Inject(REDIS) private readonly redis: Redis) {}
+  private readonly refused;
+
+  constructor(
+    @Inject(REDIS) private readonly redis: Redis,
+    metrics: Metrics,
+  ) {
+    this.refused = metrics.counter('gateway_refused_total', 'Requests turned away before a service', ['route', 'reason']);
+    metrics.gauge('waiting_room_depth', 'Queue depth: callers waiting per flash product', ['product'], async () =>
+      Promise.all(
+        [...this.flash].map(async (item): Promise<[Record<string, string>, number]> => {
+          const [storeId, productId] = item.split(':');
+          return [{ product: item }, await this.redis.zcard(roomKeys(storeId, productId)[1])];
+        }),
+      ),
+    );
+    metrics.gauge('circuit_open', '1 while calls to a dependency are being refused', ['dependency'], async () => openCircuits());
+  }
+
+  private refuse(route: string, reason: string, retryAfterSeconds: number, res: Response) {
+    this.refused.inc({ route, reason });
+    return tooMany(reason, retryAfterSeconds, res);
+  }
+
+  soldOut(route: string) {
+    this.refused.inc({ route, reason: 'sold_out' });
+  }
 
   /** Per user, with a far higher ceiling per address: a load generator may use one IP. */
   async rateLimit(route: string, userId: string, ip: string, res: Response): Promise<void> {
@@ -92,7 +119,7 @@ export class Admission implements OnApplicationShutdown {
         // Fails open: the concurrency limit and Postgres still protect the system.
         log.warn({ err: (err as Error).message }, 'rate limiter unavailable');
       }
-      if (wait > 0) throw tooMany('rate_limited', Math.ceil(wait / 1000), res);
+      if (wait > 0) throw this.refuse(route, 'rate_limited', Math.ceil(wait / 1000), res);
     }
   }
 
@@ -121,12 +148,12 @@ export class Admission implements OnApplicationShutdown {
     } catch (err) {
       log.warn({ err: (err as Error).message }, 'waiting room unavailable');
       // Fails closed for flash products, so an outage cannot drop the queue on the database.
-      if (this.flash.has(item)) throw tooMany('waiting_room_unavailable', 1, res);
+      if (this.flash.has(item)) throw this.refuse('reserve', 'waiting_room_unavailable', 1, res);
       return;
     }
     if (wait > 0) {
       this.flash.add(item);
-      throw tooMany('waiting_room', wait, res);
+      throw this.refuse('reserve', 'waiting_room', wait, res);
     }
   }
 
@@ -140,7 +167,7 @@ export class Admission implements OnApplicationShutdown {
   /** Runs `work` unless this instance already has `limit` of this kind in flight. No queueing. */
   async bounded<T>(route: string, limit: number, res: Response, work: () => Promise<T>): Promise<T> {
     const running = this.inFlight.get(route) ?? 0;
-    if (running >= limit) throw tooMany('busy', 1, res);
+    if (running >= limit) throw this.refuse(route, 'busy', 1, res);
     this.inFlight.set(route, running + 1);
     try {
       return await work();

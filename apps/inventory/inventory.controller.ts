@@ -39,6 +39,8 @@ export class InventoryController {
     const { store_id, product_id, qty } = parse(ReserveRequest, body);
     const id = await this.inventory.reserve(parse(Uuid, userId), { storeId: store_id, productId: product_id }, qty);
     if (!id) throw new ConflictException({ error: 'sold_out' });
+    // Ties a later checkout, which carries only the reservation id, back to this request.
+    log.info({ reservation_id: id, store_id, product_id, qty }, 'stock reserved');
     return { reservation_id: id };
   }
 

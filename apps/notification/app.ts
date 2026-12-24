@@ -1,9 +1,10 @@
 import { Inject, Injectable, Module, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 import type { Pool } from 'pg';
-import { createBus, keepConsuming } from '../../libs/common/bus';
+import { createBus, keepConsuming, lagMetric } from '../../libs/common/bus';
 import { envInt } from '../../libs/common/config';
 import { DB } from '../../libs/common/db';
 import { CoreModule, createApp } from '../../libs/common/http';
+import { Metrics } from '../../libs/common/metrics';
 import { TOPICS } from '../../libs/contracts';
 import { Notifier } from './notifier';
 
@@ -11,12 +12,17 @@ import { Notifier } from './notifier';
 class Consumer implements OnApplicationBootstrap, OnApplicationShutdown {
   private stop: () => Promise<void> = async () => {};
 
-  constructor(@Inject(DB) private readonly db: Pool) {}
+  constructor(
+    @Inject(DB) private readonly db: Pool,
+    @Inject(Metrics) private readonly metrics: Metrics,
+  ) {}
 
   onApplicationBootstrap() {
     if (!envInt('WORKER_INTERVAL_MS', 500)) return;
     const notifier = new Notifier(this.db);
-    this.stop = keepConsuming(createBus(), 'notification', [TOPICS.orders], async (value) => {
+    const bus = createBus();
+    lagMetric(this.metrics, bus, 'notification', [TOPICS.orders]);
+    this.stop = keepConsuming(bus, 'notification', [TOPICS.orders], async (value) => {
       await notifier.handle(value);
     });
   }

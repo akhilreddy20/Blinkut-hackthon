@@ -2,7 +2,7 @@
 
 Zero-oversell inventory for a festival spike. Design: [docs/DESIGN.md](docs/DESIGN.md). API: [docs/openapi.yaml](docs/openapi.yaml).
 
-**Built so far (Phases 1 to 5):** gateway auth, contracts, reservations with expiry, the sold-out gate, eval stock seeding, the checkout saga, signed webhooks, the mock payment provider, the outbox relay, the product read model and notifications, and spike protection (rate limits, waiting room, load shedding, circuit breakers).
+**Built so far (Phases 1 to 6):** gateway auth, contracts, reservations with expiry, the sold-out gate, eval stock seeding, the checkout saga, signed webhooks, the mock payment provider, the outbox relay, the product read model and notifications, and spike protection (rate limits, waiting room, load shedding, circuit breakers), metrics, logs, a Grafana dashboard and a read-only MCP server.
 
 ## Run it (Windows PowerShell)
 
@@ -26,7 +26,32 @@ The mock provider fails 2% of payments and sends 10% of webhooks twice (`PAYMENT
 (the latest event per product is kept with no time limit). Time-based retention or deleting the topic would break the rebuild.
 The list is incomplete while the rebuild runs.
 
-`npm run down` stops it. Caddy signs its own certificate for `localhost`, so use `curl.exe -k`.
+`npm run down` stops it.
+
+## Observability
+
+`npm run up` also starts Prometheus (9090), Loki (3100), Alloy and Grafana, all bound to 127.0.0.1.
+Open http://127.0.0.1:3030 and sign in as `admin` with `GRAFANA_ADMIN_PASSWORD` from `.env`; the Blinkut
+dashboard is the home page. Run `npm run env:init` once if your `.env` is older than this setting.
+Alloy mounts the Docker socket to read container logs, which gives it control of Docker on that machine.
+
+`npm run flow` then `npm run obs:check` confirms that metrics, logs, dashboard and MCP tools work together.
+
+### Ask questions about an incident (MCP)
+
+`ops-mcp` has four read-only tools: `query_logs`, `query_metrics`, `error_timeline` and `trace_request`.
+Times are IST. Run `npm run build`, then add it to your MCP client (Claude Desktop: `claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "blinkut-ops": { "command": "node", "args": ["C:\\path\\to\\Blinkut\\dist\\apps\\ops-mcp\\main.js"] }
+  }
+}
+```
+
+Then ask: "Why did checkout errors spike at 20:03?" The tools return numbered log lines and metric series to
+cite, and say when there is not enough evidence. `LOKI_URL` and `PROMETHEUS_URL` point them elsewhere. Caddy signs its own certificate for `localhost`, so use `curl.exe -k`.
 The database password is set when the volume is first created. If you regenerate `.env`, run `docker compose down -v` (this deletes local data).
 
 ## Assumptions

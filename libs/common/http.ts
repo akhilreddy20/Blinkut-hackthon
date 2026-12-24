@@ -6,6 +6,7 @@ import type { Pool } from 'pg';
 import { CORRELATION_HEADER, runWithCorrelation, sanitiseCorrelationId } from './context';
 import { createPool, DB } from './db';
 import { log, nestLogger } from './logger';
+import { Metrics } from './metrics';
 
 @Controller()
 export class HealthController {
@@ -49,24 +50,38 @@ export class CoreModule {
           },
         ]
       : [];
-    return { global: true, module: CoreModule, controllers: [HealthController], providers, exports: role ? [DB] : [] };
+    return {
+      global: true,
+      module: CoreModule,
+      controllers: [HealthController],
+      providers: [Metrics, ...providers],
+      exports: [Metrics, ...(role ? [DB] : [])],
+    };
   }
 }
 
-export function requestContext(req: Request, res: Response, next: NextFunction) {
+const QUIET = new Set(['/healthz', '/readyz', '/metrics']);
+
+export const requestContext = (metrics: Metrics) => (req: Request, res: Response, next: NextFunction) => {
   const id = sanitiseCorrelationId(req.headers[CORRELATION_HEADER]);
   req.headers[CORRELATION_HEADER] = id;
   res.setHeader(CORRELATION_HEADER, id);
   const started = process.hrtime.bigint();
+  // Read now: mounted middleware rewrites req.path while it handles the request.
+  const path = req.path;
   res.on('finish', () => {
-    if (req.path === '/healthz' || req.path === '/readyz') return;
+    if (QUIET.has(path)) return;
     const duration_ms = Number(process.hrtime.bigint() - started) / 1e6;
+    // The route pattern, never the raw path: ids would create a series each.
+    const route = String(req.route?.path ?? 'unmatched');
+    metrics.requests.inc({ method: req.method, route, status: res.statusCode });
+    metrics.duration.observe({ method: req.method, route }, duration_ms / 1000);
     runWithCorrelation(id, () =>
-      log.info({ method: req.method, path: req.path, status: res.statusCode, duration_ms }, 'request'),
+      log.info({ method: req.method, path, status: res.statusCode, duration_ms }, 'request'),
     );
   });
   runWithCorrelation(id, next);
-}
+};
 
 export async function createApp(
   module: Type | DynamicModule,
@@ -74,7 +89,11 @@ export async function createApp(
 ): Promise<NestExpressApplication> {
   const app = await NestFactory.create<NestExpressApplication>(module, { logger: nestLogger, abortOnError: false });
   app.disable('x-powered-by');
-  app.use(requestContext);
+  const metrics = app.get(Metrics);
+  app.use(requestContext(metrics));
+  app.use('/metrics', (_req: Request, res: Response) => {
+    void metrics.registry.metrics().then((text) => res.type(metrics.registry.contentType).send(text));
+  });
   configure?.(app);
   app.enableShutdownHooks();
   return app;

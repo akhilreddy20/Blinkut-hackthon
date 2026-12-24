@@ -5,6 +5,8 @@ import { envInt } from '../../libs/common/config';
 import { DB } from '../../libs/common/db';
 import { CoreModule, createApp } from '../../libs/common/http';
 import { log } from '../../libs/common/logger';
+import { Metrics } from '../../libs/common/metrics';
+import { inventoryMetrics } from './metrics';
 import { startRelay } from '../../libs/common/relay-workers';
 import { createRedis } from '../../libs/common/redis';
 import { Gate } from './gate';
@@ -16,8 +18,12 @@ const REDIS = Symbol('REDIS');
 @Injectable()
 class Relay implements OnApplicationBootstrap, OnApplicationShutdown {
   private stop: () => Promise<void> = async () => {};
-  constructor(@Inject(DB) private readonly db: Pool) {}
+  constructor(
+    @Inject(DB) private readonly db: Pool,
+    @Inject(Metrics) private readonly metrics: Metrics,
+  ) {}
   onApplicationBootstrap() {
+    inventoryMetrics(this.metrics, this.db);
     this.stop = startRelay(this.db, 'inventory');
   }
   async onApplicationShutdown() {

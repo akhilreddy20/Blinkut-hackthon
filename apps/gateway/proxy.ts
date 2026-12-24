@@ -16,6 +16,9 @@ const breakers = {
   checkout: new Breaker('checkout'),
 };
 
+export const openCircuits = (): [Record<string, string>, number][] =>
+  Object.entries(breakers).map(([dependency, breaker]) => [{ dependency }, breaker.isOpen ? 1 : 0]);
+
 interface Forward {
   upstream: keyof typeof UPSTREAMS;
   method: 'GET' | 'POST';

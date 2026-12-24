@@ -254,7 +254,9 @@ Keeping `version` monotonic means a delayed event from the previous run is ignor
 
 ## 10. Observability
 
-JSON logs with `correlation_id` carried through headers, events and payment metadata. Prometheus RED metrics plus oversell count, outbox lag, consumer lag, queue depth. Loki fed by Grafana Alloy (a collector added to the stack, approved 2026-12-23). `ops-mcp` offers read-only `query_logs`, `query_metrics`, `error_timeline`, `trace`, with times in IST and every answer citing its lines and series.
+JSON logs with `correlation_id` carried through headers, events and payment metadata. A flow keeps one id from checkout through charge, webhook, confirmation and events; a reserve is a separate request unless the client sends the same `x-correlation-id`, so `trace_request` links them through the reservation id.
+
+Every service serves `/metrics` (not routed by Caddy): RED by route pattern, plus `inventory_oversold_units` and `inventory_stock_drift_units` (computed from Postgres at each scrape), `outbox_pending`, `outbox_oldest_age_seconds`, `consumer_lag_messages`, `waiting_room_depth`, `webhook_inbox_pending`, `gateway_refused_total` and `circuit_open`. An unreadable source gives no series, not a zero. Loki is fed by Grafana Alloy (approved 2026-12-23). `ops-mcp` offers read-only `query_logs`, `query_metrics`, `error_timeline`, `trace_request`, with times in IST and numbered lines and series to cite; it reports observations and leaves cause to the reader.
 
 ## 11. Assumptions to carry into the README
 

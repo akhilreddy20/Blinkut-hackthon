@@ -5,6 +5,8 @@ import { correlationId } from './context';
 export const log = pino({
   level: process.env.LOG_LEVEL ?? 'info',
   base: { service: process.env.SERVICE_NAME },
+  // Level names, not numbers, so log queries can read them.
+  formatters: { level: (level) => ({ level }) },
   timestamp: pino.stdTimeFunctions.isoTime,
   mixin: () => (correlationId() ? { correlation_id: correlationId() } : {}),
 });

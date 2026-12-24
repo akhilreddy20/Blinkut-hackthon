@@ -18,6 +18,10 @@ export class Breaker {
     private readonly coolDownMs = envInt('BREAKER_COOLDOWN_MS', 2000),
   ) {}
 
+  get isOpen(): boolean {
+    return this.failures >= this.threshold;
+  }
+
   /** `failed` judges a reply that arrived; a thrown error always counts. */
   async run<T>(call: () => Promise<T>, failed: (reply: T) => boolean = () => false): Promise<T> {
     const tripped = this.failures >= this.threshold;

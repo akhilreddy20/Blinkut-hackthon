@@ -4,6 +4,8 @@ import type { Pool } from 'pg';
 import { env, envInt } from '../../libs/common/config';
 import { DB } from '../../libs/common/db';
 import { CoreModule, createApp } from '../../libs/common/http';
+import { Metrics } from '../../libs/common/metrics';
+import { outboxMetrics } from '../../libs/common/outbox-metrics';
 import { startRelay } from '../../libs/common/relay-workers';
 import { startWorker } from '../../libs/common/worker';
 import { CheckoutController } from './checkout.controller';
@@ -17,10 +19,19 @@ class Workers implements OnApplicationBootstrap, OnApplicationShutdown {
   constructor(
     @Inject(CheckoutService) private readonly service: CheckoutService,
     @Inject(DB) private readonly db: Pool,
+    @Inject(Metrics) private readonly metrics: Metrics,
   ) {}
 
   onApplicationBootstrap() {
     const interval = envInt('WORKER_INTERVAL_MS', 500);
+    outboxMetrics(this.metrics, this.db, 'checkout');
+    const count = async (sql: string) => (await this.db.query(sql)).rows;
+    this.metrics.gauge('checkout_orders', 'Orders by status', ['status'], async () =>
+      (await count('SELECT status, count(*) AS n FROM checkout.orders GROUP BY status')).map((r) => [{ status: r.status }, Number(r.n)]),
+    );
+    this.metrics.gauge('webhook_inbox_pending', 'Queue depth: stored webhooks not yet applied', [], async () => [
+      [{}, Number((await count('SELECT count(*) AS n FROM checkout.webhook_inbox WHERE processed_at IS NULL'))[0].n)],
+    ]);
     this.stops = [
       startRelay(this.db, 'checkout'),
       startWorker('webhook-inbox', interval, () => this.service.processInbox()),
