@@ -12,6 +12,8 @@ import { CheckoutController } from './checkout.controller';
 import { CheckoutService } from './checkout.service';
 import { InventoryClient, PaymentsClient } from './clients';
 
+const INBOX_BATCH = 20;
+
 @Injectable()
 class Workers implements OnApplicationBootstrap, OnApplicationShutdown {
   private stops: (() => Promise<void>)[] = [];
@@ -34,7 +36,10 @@ class Workers implements OnApplicationBootstrap, OnApplicationShutdown {
     ]);
     this.stops = [
       startRelay(this.db, 'checkout'),
-      startWorker('webhook-inbox', interval, () => this.service.processInbox()),
+      // Full batches follow each other at once; pausing between them capped throughput.
+      startWorker('webhook-inbox', interval, async () => {
+        while ((await this.service.processInbox(INBOX_BATCH)) === INBOX_BATCH);
+      }),
       startWorker('reconciler', interval && envInt('RECONCILE_INTERVAL_MS', 5000), () =>
         this.service.reconcile(envInt('RECONCILE_AFTER_SECONDS', 10)),
       ),
