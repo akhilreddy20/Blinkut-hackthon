@@ -1,0 +1,16 @@
+store load-1798181631309
+┌───────────────────────┬────────┐
+│ (index)               │ Values │
+├───────────────────────┼────────┤
+│ products              │ 20     │
+│ seeded_units          │ 40000  │
+│ available_units       │ 33254  │
+│ held_or_sold_units    │ 6746   │
+│ confirmed_units       │ 6746   │
+│ confirmed_order_units │ 6746   │
+│ oversold_units        │ 0      │
+│ negative_stock_rows   │ 0      │
+│ drift_units           │ 0      │
+│ unfinished_orders     │ 0      │
+└───────────────────────┴────────┘
+OK: zero oversell, stock adds up

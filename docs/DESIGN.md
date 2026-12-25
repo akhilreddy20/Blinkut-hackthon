@@ -1,6 +1,6 @@
 # Blinkut Flash Sale: design (Phase 0)
 
-Status: proposal, awaiting go-ahead. Nothing here has been load tested. Every rate, limit and timeout is a starting default, **unverified**.
+Written before the build. Rates, limits and timeouts here are starting defaults; what was measured is in [LOAD_TEST.md](LOAD_TEST.md).
 
 ## 1. Architecture
 

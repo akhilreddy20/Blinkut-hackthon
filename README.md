@@ -1,8 +1,31 @@
 # Blinkut Flash Sale
 
-Zero-oversell inventory for a festival spike. Design: [docs/DESIGN.md](docs/DESIGN.md). API: [docs/openapi.yaml](docs/openapi.yaml).
+Zero-oversell inventory for a festival spike. Design: [docs/DESIGN.md](docs/DESIGN.md). API: [docs/openapi.yaml](docs/openapi.yaml). Load test: [docs/LOAD_TEST.md](docs/LOAD_TEST.md).
 
-**Built so far (Phases 1 to 6):** gateway auth, contracts, reservations with expiry, the sold-out gate, eval stock seeding, the checkout saga, signed webhooks, the mock payment provider, the outbox relay, the product read model and notifications, and spike protection (rate limits, waiting room, load shedding, circuit breakers), metrics, logs, a Grafana dashboard and a read-only MCP server.
+**Built so far (Phases 1 to 7):** gateway auth, contracts, reservations with expiry, the sold-out gate, eval stock seeding, the checkout saga, signed webhooks, the mock payment provider, the outbox relay, the product read model and notifications, and spike protection (rate limits, waiting room, load shedding, circuit breakers), metrics, logs, a Grafana dashboard, a read-only MCP server, and a single-server deployment with a load test.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  C[Client / k6] -->|TLS| CA[Caddy] --> GW[Gateway]
+  GW --> CAT[Catalog / read]
+  GW --> INV[Inventory]
+  GW --> CO[Checkout]
+  CO -->|sync, timeout + breaker| INV
+  CO -->|charge, query, refund| PAY[Mock payments]
+  PAY -->|signed webhook| GW
+  INV -->|outbox relay| RP[(Redpanda)]
+  CO -->|outbox relay| RP
+  RP --> CAT
+  RP --> N[Notification worker]
+  GW --- R[(Redis)]
+  INV --- R
+  CAT --- R
+  GW & CAT & INV & CO & PAY & N --- PG[(PostgreSQL: one schema and one DB role per service)]
+```
+
+Only Caddy is exposed. Each service has its own Postgres schema and role. Details are in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Run it (Windows PowerShell)
 
@@ -46,7 +69,30 @@ To test a deployed site, set the address first: `$env:BASE_URL="https://your.dom
 
 Settings: `STEPS`, `STEP_SECONDS`, `USERS`, `STOCK` (per product), `PRODUCTS`, `CHECKOUT_RATIO`, `MAX_VUS`. With 20 products the waiting room (500 admissions per second per product) is hardly reached; use `PRODUCTS=1` to exercise it.
 
-Reports are written to `load/results/` (not committed). "Arrivals" counts browse and reserve requests; checkouts and order polls come on top, so read the achieved RPS column. No capacity figures are published yet.
+Reports are written to `load/results/` (not committed). "Arrivals" counts browse and reserve requests; checkouts and order polls come on top, so read the achieved RPS column. Measured results are in [docs/LOAD_TEST.md](docs/LOAD_TEST.md).
+
+## Deploy to one server
+
+Tried on an AWS `m7i-flex.large` (2 vCPU, 8 GiB) with Ubuntu 26.04 and 30 GiB of disk. Open ports 80 and 443 to everyone, and 22 to your own address only.
+
+On the server, install Docker Engine with the Compose plugin ([Docker's steps for Ubuntu](https://docs.docker.com/engine/install/ubuntu/)), then:
+
+```bash
+git clone https://github.com/akhilreddy20/Blinkut-hackthon.git blinkut
+cd blinkut
+sudo docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/app -w /app node:22-alpine node scripts/env-init.js
+sed -i 's/^DOMAIN=.*/DOMAIN=203-0-113-10.sslip.io/' .env   # your public IP with dashes, or your own domain
+sudo docker compose up -d --build
+sudo docker compose ps
+```
+
+Caddy gets the HTTPS certificate for `DOMAIN` by itself. The dashboard listens only on the server, so reach it through SSH:
+
+```powershell
+ssh -i <key.pem> -L 3131:127.0.0.1:3030 ubuntu@<server ip>   # then open http://127.0.0.1:3131
+```
+
+`.env.example` turns the test hooks on (`EVAL_ENABLED=true`): anyone who can reach the server can reset stock. Set it to `false` when not testing. The webhook secret is the one the brief fixes, so it is public.
 
 ## Observability
 
