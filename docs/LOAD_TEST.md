@@ -1,6 +1,6 @@
 # Load test report
 
-All numbers come from runs made on 2026-12-25 with code `993f72c`. Raw outputs are in [load-test/](load-test/).
+All numbers come from runs made on 2026-12-25 with code `993f72c`, except where a later commit is named. Raw outputs are in [load-test/](load-test/).
 
 ## Result
 
@@ -88,6 +88,22 @@ The whole stack and k6 on one laptop (i5-1135G7, 4 cores, 8 logical), monitoring
 At 200/s the laptop was about 98-100% busy. The 429s were `waiting_room_unavailable`: the gateway allows Redis 200 ms to answer, and missed that when the CPU was full. All four runs had zero oversell and no unfinished orders.
 
 `npm run load:review` runs 100 arrivals/s. It was 200 until these runs showed that this laptop does not hold that; the passing runs above used `STEPS=100`, which is the same test. For 200, set `STEPS=200`.
+
+## Review profile with commit `585d1f5`
+
+One run each. This commit writes the read model once per product per batch and adds the dead-letter queue.
+
+| Where the stack ran | Requests/s | p95 ms | Errors | Shed | Dropped arrivals | Held up |
+|---|---|---|---|---|---|---|
+| [Laptop](load-test/laptop-100-run3.md) (with k6) | 195 | 707 | 0.00% | 0.08% | 45 | yes |
+| [Server](load-test/server-review-run1.md), k6 on the laptop | 273 | 1,358 | 0.00% | 0.14% | 99 (1.7%) | **no** |
+
+The laptop run had zero oversell and no unfinished orders (1,386 units confirmed). The server run has not been checked
+in the database yet.
+
+The server run failed only on dropped arrivals. k6 began with 150 buyer virtual users and ended with 220 of a
+possible 230, and it drops arrivals while it adds them, so this is probably the load generator rather than the server.
+The script now creates all the buyer virtual users before the step starts. That has not been run yet.
 
 ## Not shown by these tests
 
