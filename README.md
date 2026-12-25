@@ -62,6 +62,9 @@ A message a consumer can never process goes to a dead-letter topic. `npm run dlq
 
 `npm run down` stops it.
 
+Caddy signs its own certificate for `localhost`, so use `curl.exe -k`.
+The database password is set when the volume is first created. If you regenerate `.env`, run `docker compose down -v` (this deletes local data).
+
 ## Load test
 
 k6 runs in Docker, so there is nothing to install. Each run calls eval setup (`EVAL_ENABLED=true`), then browses, reserves, checks out and polls.
@@ -126,8 +129,7 @@ Times are IST. Run `npm run build`, then add it to your MCP client (Claude Deskt
 ```
 
 Then ask: "Why did checkout errors spike at 20:03?" The tools return numbered log lines and metric series to
-cite, and say when there is not enough evidence. `LOKI_URL` and `PROMETHEUS_URL` point them elsewhere. Caddy signs its own certificate for `localhost`, so use `curl.exe -k`.
-The database password is set when the volume is first created. If you regenerate `.env`, run `docker compose down -v` (this deletes local data).
+cite, and say when there is not enough evidence. `LOKI_URL` and `PROMETHEUS_URL` point them elsewhere.
 
 ## Assumptions
 
