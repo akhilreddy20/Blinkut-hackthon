@@ -89,21 +89,24 @@ At 200/s the laptop was about 98-100% busy. The 429s were `waiting_room_unavaila
 
 `npm run load:review` runs 100 arrivals/s. It was 200 until these runs showed that this laptop does not hold that; the passing runs above used `STEPS=100`, which is the same test. For 200, set `STEPS=200`.
 
-## Review profile with commit `585d1f5`
+## Review profile with commits `585d1f5` and `c5abbc6`
 
-One run each. This commit writes the read model once per product per batch and adds the dead-letter queue.
+One run each. `585d1f5` writes the read model once per product per batch and adds the dead-letter queue.
+`c5abbc6` changes only the k6 script.
 
-| Where the stack ran | Requests/s | p95 ms | Errors | Shed | Dropped arrivals | Held up |
-|---|---|---|---|---|---|---|
-| [Laptop](load-test/laptop-100-run3.md) (with k6) | 195 | 707 | 0.00% | 0.08% | 45 | yes |
-| [Server](load-test/server-review-run1.md), k6 on the laptop | 273 | 1,358 | 0.00% | 0.14% | 99 (1.7%) | **no** |
+| Where the stack ran | Script | Requests/s | p95 ms | Errors | Shed | Dropped arrivals | Held up |
+|---|---|---|---|---|---|---|---|
+| [Laptop](load-test/laptop-100-run3.md) (with k6) | `585d1f5` | 195 | 707 | 0.00% | 0.08% | 45 | yes |
+| [Server, run 1](load-test/server-review-run1.md), k6 on the laptop | `585d1f5` | 273 | 1,358 | 0.00% | 0.14% | 99 (1.7%) | **no** |
+| [Server, run 2](load-test/server-review-run2.md), k6 on the laptop | `c5abbc6` | 199 | 516 | 0.00% | 0.08% | 0 | yes |
 
-The laptop run had zero oversell and no unfinished orders (1,386 units confirmed). The server run has not been checked
-in the database yet.
+All three had zero oversell, zero drift and no unfinished orders in the database (1,386, 1,336 and 1,431 units
+confirmed).
 
-The server run failed only on dropped arrivals. k6 began with 150 buyer virtual users and ended with 220 of a
-possible 230, and it drops arrivals while it adds them, so this is probably the load generator rather than the server.
-The script now creates all the buyer virtual users before the step starts. That has not been run yet.
+Server run 1 failed only on dropped arrivals. k6 began with 150 buyer virtual users and grew to 220, and it drops
+arrivals while it adds them. `c5abbc6` creates them all before the step, and run 2 dropped none. Run 2 was also much
+faster, which the script change does not explain. Run 1 came shortly after the services were rebuilt, which may be why;
+that was not tested.
 
 ## Not shown by these tests
 
