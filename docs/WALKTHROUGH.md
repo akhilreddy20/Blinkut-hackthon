@@ -77,7 +77,8 @@ The demo UI is at `https://localhost` (or `http://127.0.0.1:3000`). The dashboar
 
 For "why did checkout errors spike at 20:03?", ask the MCP client (setup in the [README](../README.md)). To have something
 to ask about, stop the payment provider (`docker compose stop payment-mock`), run `npm run load:smoke`, then
-`docker compose start payment-mock` and ask about that minute.
+`docker compose start payment-mock` and ask about that minute. [AI_OPS_EXAMPLE.md](AI_OPS_EXAMPLE.md) is one such question
+answered from this data.
 
 ## 6. Dead letters
 
