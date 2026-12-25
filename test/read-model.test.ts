@@ -7,6 +7,7 @@ import { Cache } from '../apps/catalog/cache';
 import { ReadModel } from '../apps/catalog/read-model';
 import { Notifier } from '../apps/notification/notifier';
 import { createPool } from '../libs/common/db';
+import { each, Poison } from '../libs/common/dead-letter';
 
 let catalogDb: Pool;
 let notificationDb: Pool;
@@ -36,7 +37,7 @@ test('the read model ignores versions at or below the one applied', async () => 
   assert.equal(await model.apply(stockEvent(store, 5, 99)), false, 'duplicate');
   assert.equal(await model.apply(stockEvent(store, 4, 99)), false, 'older');
   assert.equal(await model.apply(stockEvent(store, 6, 39)), true);
-  assert.equal(await model.apply('not json'), false);
+  await assert.rejects(model.apply('not json'), Poison);
   assert.deepEqual(await model.list(store), [{ product_id: 'p1', name: 'Product p1', available: 39 }]);
 });
 
@@ -100,4 +101,25 @@ test('a redelivered order event notifies once', async () => {
   const event = JSON.stringify({ event_id: randomUUID(), type: 'order.confirmed', correlation_id: 'test', payload: {} });
   const results = await Promise.all(Array.from({ length: 10 }, () => notifier.handle(event)));
   assert.equal(results.filter(Boolean).length, 1);
+});
+
+test('a batch writes each product once, sets bad messages aside and applies the rest', async () => {
+  const store = `r-${randomUUID()}`;
+  let writes = 0;
+  const model = new ReadModel(catalogDb, () => (writes += 1));
+  const record = (value: string) => ({ value, key: `${store}:p1` });
+  const batch = [...Array.from({ length: 200 }, (_, i) => record(stockEvent(store, i + 1, 500 - i))), record('not json')];
+  const rejected = await model.applyMany(batch.reverse());
+  assert.equal(writes, 1);
+  assert.deepEqual(rejected.map((r) => r.record.value), ['not json']);
+  assert.deepEqual(await model.list(store), [{ product_id: 'p1', name: 'Product p1', available: 301 }]);
+});
+
+test('data the database refuses is set aside; a database that is away is not', async () => {
+  const notifier = new Notifier(notificationDb);
+  const bad = JSON.stringify({ event_id: 'not-a-uuid', type: 'order.confirmed', payload: {} });
+  const rejected = await each([{ value: bad, key: 'k' }, { value: '{}', key: 'k' }], (value) => notifier.handle(value));
+  assert.equal(rejected.length, 2);
+  const down = Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+  await assert.rejects(each([{ value: bad, key: 'k' }], () => Promise.reject(down)), /ECONNREFUSED/);
 });

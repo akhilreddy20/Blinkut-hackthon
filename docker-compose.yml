@@ -118,7 +118,9 @@ services:
     healthcheck: { <<: *health, test: [CMD, wget, -qO-, "http://127.0.0.1:3005/readyz"] }
 
   caddy:
-    image: caddy:2-alpine
+    image: blinkut-caddy
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+    pull_policy: build
     restart: unless-stopped
     ports: ["80:80", "443:443"]
     environment: { DOMAIN: "${DOMAIN:-localhost}" }

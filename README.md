@@ -1,14 +1,14 @@
 # Blinkut Flash Sale
 
-Zero-oversell inventory for a festival spike. Design: [docs/DESIGN.md](docs/DESIGN.md). API: [docs/openapi.yaml](docs/openapi.yaml). Load test: [docs/LOAD_TEST.md](docs/LOAD_TEST.md).
+Zero-oversell inventory for a festival spike. Design: [docs/DESIGN.md](docs/DESIGN.md). API: [docs/openapi.yaml](docs/openapi.yaml). Load test: [docs/LOAD_TEST.md](docs/LOAD_TEST.md). Walkthrough: [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md).
 
-**Built so far (Phases 1 to 7):** gateway auth, contracts, reservations with expiry, the sold-out gate, eval stock seeding, the checkout saga, signed webhooks, the mock payment provider, the outbox relay, the product read model and notifications, and spike protection (rate limits, waiting room, load shedding, circuit breakers), metrics, logs, a Grafana dashboard, a read-only MCP server, and a single-server deployment with a load test.
+**Built:** gateway auth, contracts, reservations with expiry, the sold-out gate, eval stock seeding, the checkout saga, signed webhooks, the mock payment provider, the outbox relay, the product read model and notifications, and spike protection (rate limits, waiting room, load shedding, circuit breakers), metrics, logs, a Grafana dashboard, a read-only MCP server, a single-server deployment with a load test, a dead-letter queue with replay, a chaos test and a React demo UI.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  C[Client / k6] -->|TLS| CA[Caddy] --> GW[Gateway]
+  C[Client / k6 / demo UI] -->|TLS| CA[Caddy] --> GW[Gateway]
   GW --> CAT[Catalog / read]
   GW --> INV[Inventory]
   GW --> CO[Checkout]
@@ -51,6 +51,15 @@ The mock provider fails 2% of payments and sends 10% of webhooks twice (`PAYMENT
 (the latest event per product is kept with no time limit). Time-based retention or deleting the topic would break the rebuild.
 The list is incomplete while the rebuild runs.
 
+The demo UI (React, Vite; in `apps/web`) is served by Caddy at https://localhost and http://127.0.0.1:3000.
+It needs `EVAL_ENABLED=true`, which it uses to create a sale. To work on it: `npm --prefix apps/web ci`, then `npm run web:dev`.
+
+`npm run chaos` kills the catalog and notification consumers while orders flow, restarts them, and checks that the
+product list catches up and every order was notified once. It takes a minute or two.
+
+A message a consumer can never process goes to a dead-letter topic. `npm run dlq list` shows what is waiting,
+`npm run dlq replay` tries again, and `npm run dlq poison` publishes a broken one to try it with.
+
 `npm run down` stops it.
 
 ## Load test
@@ -59,7 +68,7 @@ k6 runs in Docker, so there is nothing to install. Each run calls eval setup (`E
 
 ```powershell
 npm run load:smoke     # 20 arrivals/s for 20 s: does the script work?
-npm run load:review    # 200 arrivals/s for 60 s: small profile for reviewers
+npm run load:review    # 100 arrivals/s for 60 s: small profile for reviewers
 npm run load:ramp      # 250 to 3,000 arrivals/s, 60 s per step, about 8 minutes
 npm run load:verify    # oversell check in the database, for the latest run
 npm run load:diagnose  # the review profile, recording CPU, database waits and logs while it runs, then the check
@@ -92,7 +101,7 @@ Caddy gets the HTTPS certificate for `DOMAIN` by itself. The dashboard listens o
 ssh -i <key.pem> -L 3131:127.0.0.1:3030 ubuntu@<server ip>   # then open http://127.0.0.1:3131
 ```
 
-`.env.example` turns the test hooks on (`EVAL_ENABLED=true`): anyone who can reach the server can reset stock. Set it to `false` when not testing. The webhook secret is the one the brief fixes, so it is public.
+`.env.example` turns the test hooks on (`EVAL_ENABLED=true`): anyone who can reach the server can reset stock. Set it to `false` when not testing (the demo UI then cannot start a sale). The webhook secret is the one the brief fixes, so it is public.
 
 ## Observability
 
@@ -129,5 +138,5 @@ The database password is set when the volume is first created. If you regenerate
 5. Checking out an expired reservation returns the order as `CANCELLED`. A second key for a reservation that already has an order gets 409.
 6. Reserve has no idempotency key in the contract, so a client retry can create a second hold, which expires.
 7. A 429 carries `Retry-After`. Retrying a queued reserve keeps your place; a place not retried for 30 s is lost.
-8. A flash product is one seeded by eval setup or listed in `FLASH_PRODUCTS`. Limits are in `.env.example`; none are load tested yet.
+8. A flash product is one seeded by eval setup or listed in `FLASH_PRODUCTS`. Limits are in `.env.example`; the load tests did not reach the waiting room's admission rate.
 9. `qty` is 1 to 10. Ids are 1 to 64 characters of `A-Z a-z 0-9 _ . -`.

@@ -14,8 +14,10 @@
 	handle @api {
 		import gateway
 	}
+	# The demo UI. Anything that is not a file there is a 404.
 	handle {
-		respond 404
+		root * /srv
+		file_server
 	}
 }
 
@@ -25,7 +27,9 @@
 	handle @api {
 		import gateway
 	}
+	# The demo UI. Anything that is not a file there is a 404.
 	handle {
-		respond 404
+		root * /srv
+		file_server
 	}
 }

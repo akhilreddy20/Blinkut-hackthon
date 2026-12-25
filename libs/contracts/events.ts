@@ -19,7 +19,21 @@ export const TOPICS = {
   stock: 'blinkut.stock',
   reservations: 'blinkut.reservations',
   orders: 'blinkut.orders',
+  deadLetters: 'blinkut.dead-letters',
 } as const;
+
+/** A message a consumer group could not process, kept until it is replayed. */
+export const DeadLetter = z.object({
+  group: z.enum(['catalog-readmodel', 'notification']),
+  topic: z.string().min(1),
+  key: z.string(),
+  value: z.string(),
+  error: z.string(),
+  /** How many times it has been tried: 1 when first set aside, one more for each failed replay. */
+  attempts: qty,
+  failed_at: z.iso.datetime({ offset: true }),
+});
+export type DeadLetter = z.infer<typeof DeadLetter>;
 
 /** Stock events carry the absolute `available`, so replaying them is safe. */
 export const EVENT_PAYLOADS = {

@@ -87,7 +87,7 @@ The whole stack and k6 on one laptop (i5-1135G7, 4 cores, 8 logical), monitoring
 
 At 200/s the laptop was about 98-100% busy. The 429s were `waiting_room_unavailable`: the gateway allows Redis 200 ms to answer, and missed that when the CPU was full. All four runs had zero oversell and no unfinished orders.
 
-`npm run load:review` still defaults to 200 arrivals/s, which this laptop does not hold. The passing runs used `STEPS=100`.
+`npm run load:review` runs 100 arrivals/s. It was 200 until these runs showed that this laptop does not hold that; the passing runs above used `STEPS=100`, which is the same test. For 200, set `STEPS=200`.
 
 ## Not shown by these tests
 

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { createBus, keepConsuming, lagMetric } from '../../libs/common/bus';
 import { envInt } from '../../libs/common/config';
 import { DB } from '../../libs/common/db';
+import { countDeadLetters } from '../../libs/common/dead-letter';
 import { CoreModule, createApp } from '../../libs/common/http';
 import { Metrics } from '../../libs/common/metrics';
 import { parse } from '../../libs/common/validate';
@@ -64,9 +65,8 @@ class Consumer implements OnApplicationBootstrap, OnApplicationShutdown {
     if (!envInt('WORKER_INTERVAL_MS', 500)) return;
     const bus = createBus();
     lagMetric(this.metrics, bus, 'catalog-readmodel', [TOPICS.stock]);
-    this.stop = keepConsuming(bus, 'catalog-readmodel', [TOPICS.stock], async (value) => {
-      await this.catalog.model.apply(value);
-    });
+    const apply = countDeadLetters(this.metrics, 'catalog-readmodel', (records) => this.catalog.model.applyMany(records));
+    this.stop = keepConsuming(bus, 'catalog-readmodel', [TOPICS.stock], apply);
   }
 
   async onApplicationShutdown() {

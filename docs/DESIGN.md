@@ -216,6 +216,7 @@ Envelope: `event_id, type, schema_version, aggregate_id, aggregate_version, occu
 | `blinkut.stock` (compacted) | `stock.reset`, `stock.reserved`, `stock.released` | `stock.version`; payload has absolute `available` | Catalog |
 | `blinkut.reservations` | `reservation.confirmed` | `reservation.version` | none yet |
 | `blinkut.orders` | `order.created`, `order.confirmed`, `order.cancelled`, `order.refunded` | `orders.version` | Notification |
+| `blinkut.dead-letters` | messages a consumer refused | none | `npm run dlq` |
 
 **Relay.** One active relay per outbox (advisory lock), publishes in `id` order, and marks a batch only when the broker has acknowledged all of it; otherwise the whole batch is sent again. Because `id` is assigned while the stock row lock is held, ids for one key commit in order. A crash after publish repeats events; consumers absorb this. Topics have 6 partitions, which must not change while ordering matters. Only order events notify the buyer; the inbox is written first, so a crash at that instant loses that one notification rather than sending it twice.
 
@@ -258,7 +259,7 @@ Keeping `version` monotonic means a delayed event from the previous run is ignor
 | Redis down | No early rejection; Postgres still correct; waiting room fails closed with 429 for products the gateway knows are flash sales |
 | Redpanda down | Orders continue, outbox grows, read model lags |
 | Inventory slow or down | Product list still served; reserve sheds 429 |
-| Poison event | Retry, then dead-letter (bonus) |
+| Poison event | Dead-letter topic at once; other failures are retried |
 
 ## 10. Observability
 

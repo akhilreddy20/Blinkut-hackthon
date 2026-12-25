@@ -11,8 +11,9 @@ export async function rebuild(): Promise<number> {
   try {
     const model = new ReadModel(db);
     await model.clear();
-    return await bus.replay(TOPICS.stock, async (value) => {
-      await model.apply(value);
+    return await bus.replay(TOPICS.stock, async (value, key) => {
+      // A bad message is already in the dead-letter queue; the rebuild carries on without it.
+      for (const { reason } of await model.applyMany([{ value, key }])) log.warn({ reason, key }, 'skipped a bad message');
     });
   } finally {
     await bus.close();

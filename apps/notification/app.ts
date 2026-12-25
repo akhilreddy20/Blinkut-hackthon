@@ -3,6 +3,7 @@ import type { Pool } from 'pg';
 import { createBus, keepConsuming, lagMetric } from '../../libs/common/bus';
 import { envInt } from '../../libs/common/config';
 import { DB } from '../../libs/common/db';
+import { countDeadLetters, each } from '../../libs/common/dead-letter';
 import { CoreModule, createApp } from '../../libs/common/http';
 import { Metrics } from '../../libs/common/metrics';
 import { TOPICS } from '../../libs/contracts';
@@ -22,9 +23,8 @@ class Consumer implements OnApplicationBootstrap, OnApplicationShutdown {
     const notifier = new Notifier(this.db);
     const bus = createBus();
     lagMetric(this.metrics, bus, 'notification', [TOPICS.orders]);
-    this.stop = keepConsuming(bus, 'notification', [TOPICS.orders], async (value) => {
-      await notifier.handle(value);
-    });
+    const notify = countDeadLetters(this.metrics, 'notification', (records) => each(records, (value) => notifier.handle(value)));
+    this.stop = keepConsuming(bus, 'notification', [TOPICS.orders], notify);
   }
 
   async onApplicationShutdown() {

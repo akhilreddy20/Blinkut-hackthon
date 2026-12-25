@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
 import { runWithCorrelation } from '../../libs/common/context';
+import { Poison } from '../../libs/common/dead-letter';
 import { log } from '../../libs/common/logger';
 
 const MESSAGES: Record<string, string> = {
@@ -11,17 +12,21 @@ const MESSAGES: Record<string, string> = {
 export class Notifier {
   constructor(private readonly db: Pool) {}
 
-  /** Returns true if this event led to a notification, false for repeats and silent types. */
+  /**
+   * Returns true if this event led to a notification, false for repeats and silent types.
+   * Throws Poison for a message that is not an event.
+   */
   async handle(value: string): Promise<boolean> {
     let event: { event_id?: string; type?: string; correlation_id?: string; payload?: { order_id?: string; user_id?: string } };
     try {
       event = JSON.parse(value);
-    } catch {
-      log.error({ value: value.slice(0, 500) }, 'skipping malformed event');
-      return false;
+    } catch (err) {
+      throw new Poison((err as Error).message);
     }
-    const message = MESSAGES[event.type ?? ''];
-    if (!message || !event.event_id) return false;
+    if (typeof event?.type !== 'string') throw new Poison('not an event: no type');
+    const message = MESSAGES[event.type];
+    if (!message) return false;
+    if (!event.event_id) throw new Poison('an order event without an event_id');
     // The inbox row is what makes redelivery harmless.
     const { rowCount } = await this.db.query('INSERT INTO notification.inbox (event_id) VALUES ($1) ON CONFLICT DO NOTHING', [
       event.event_id,

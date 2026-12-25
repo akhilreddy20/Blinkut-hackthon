@@ -6,14 +6,16 @@ import { after, before, test } from 'node:test';
 import type Redis from 'ioredis';
 import type { Pool } from 'pg';
 import { ReadModel } from '../apps/catalog/read-model';
+import { pending, replay } from '../apps/dlq/dead-letters';
 import { rebuild } from '../apps/catalog/rebuild';
 import { Gate } from '../apps/inventory/gate';
 import { InventoryService, Item } from '../apps/inventory/inventory.service';
 import { Bus, createBus } from '../libs/common/bus';
 import { createPool } from '../libs/common/db';
+import { each, Poison } from '../libs/common/dead-letter';
 import { OutboxRelay } from '../libs/common/outbox-relay';
 import { createRedis } from '../libs/common/redis';
-import { TOPICS } from '../libs/contracts';
+import { DeadLetter, TOPICS } from '../libs/contracts';
 
 let stockDb: Pool;
 let catalogDb: Pool;
@@ -37,10 +39,12 @@ before(async () => {
   await stockDb.query('DELETE FROM inventory.outbox');
   bus = createBus();
   await bus.ensureTopics();
-  stopConsumer = await bus.consume(`catalog-${randomUUID()}`, [TOPICS.stock], async (value, key) => {
-    const e = JSON.parse(value);
-    received.push({ key, version: e.aggregate_version, event_id: e.event_id });
-    await model.apply(value);
+  stopConsumer = await bus.consume(`catalog-${randomUUID()}`, [TOPICS.stock], async (records) => {
+    for (const { value, key } of records) {
+      const e = JSON.parse(value);
+      received.push({ key, version: e.aggregate_version, event_id: e.event_id });
+    }
+    return model.applyMany(records);
   });
 }, { timeout: 60_000 });
 
@@ -119,4 +123,37 @@ test('rebuilding the read model from the topic matches live state', { timeout: 1
   await catalogDb.query('DELETE FROM catalog.products');
   assert.ok((await rebuild()) > 0);
   for (const item of items) assert.deepEqual(await shown(item), await truth(item));
+});
+
+test('a message the consumer refuses is set aside, and replayed once it can be handled', async () => {
+  const good = `dl-${randomUUID()}`;
+  const refused = `{"poison":"${good}"}`;
+  const handled: string[] = [];
+  const stop = await bus.consume('notification', [TOPICS.orders], (records) =>
+    each(records, async (value) => {
+      if (value === refused) throw new Poison('not understood yet');
+      handled.push(value);
+    }),
+  );
+  try {
+    await bus.publish([
+      { topic: TOPICS.orders, key: good, value: refused },
+      { topic: TOPICS.orders, key: good, value: good },
+    ]);
+    let waiting: DeadLetter[] = [];
+    await until(async () => (waiting = await pending(bus)).some((l) => l.value === refused) && handled.includes(good), 'the letter');
+    assert.equal(waiting.find((l) => l.value === refused)!.error, 'not understood yet');
+  } finally {
+    await stop();
+  }
+  const fail = async () => {
+    throw new Error('still broken');
+  };
+  assert.deepEqual(await replay(bus, { 'catalog-readmodel': fail, notification: fail }), { applied: 0, failed: 1 });
+  assert.equal((await pending(bus))[0].attempts, 2);
+  const seen: string[] = [];
+  const accept = async (value: string) => void seen.push(value);
+  assert.deepEqual(await replay(bus, { 'catalog-readmodel': accept, notification: accept }), { applied: 1, failed: 0 });
+  assert.deepEqual(seen, [refused]);
+  assert.deepEqual(await pending(bus), []);
 });

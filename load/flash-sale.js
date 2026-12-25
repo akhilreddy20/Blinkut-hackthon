@@ -11,7 +11,8 @@ const num = (name, fallback) => Number(__ENV[name] || fallback);
 const PROFILES = {
   // rates are browse + reserve arrivals per second; checkout and polls come on top
   smoke: { steps: [20], seconds: 20, users: 200, stock: 10 },
-  review: { steps: [200], seconds: 60, users: 1000, stock: 100 },
+  // 100/s is what the whole stack and k6 sustain together on a 4-core laptop: see docs/LOAD_TEST.md
+  review: { steps: [100], seconds: 60, users: 1000, stock: 100 },
   ramp: { steps: [250, 500, 1000, 1500, 2000, 2500, 3000], seconds: 60, users: 2000, stock: 500 },
 };
 const PROFILE = __ENV.PROFILE || 'smoke';
