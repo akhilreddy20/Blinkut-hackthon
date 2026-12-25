@@ -61,7 +61,7 @@ monitoring. That this raises the limit in proportion is **untested**.
 3. One Redis holds limits, queues and flags. A missed 200 ms deadline already showed up as `waiting_room_unavailable`
    when the CPU was full.
 4. The read model fell about 3,000 messages behind in the server run. It now writes each product once per batch
-   instead of once per event; that change has **not** been load tested.
+   instead of once per event; that change has only been load tested at 100 arrivals/s.
 
 ## 5. Things to show
 

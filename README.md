@@ -1,6 +1,6 @@
 # Blinkut Flash Sale
 
-Zero-oversell inventory for a festival spike. Design: [docs/DESIGN.md](docs/DESIGN.md). API: [docs/openapi.yaml](docs/openapi.yaml). Load test: [docs/LOAD_TEST.md](docs/LOAD_TEST.md). Walkthrough: [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md).
+Zero-oversell inventory for a festival spike. Architecture: [ARCHITECTURE.md](ARCHITECTURE.md). Design: [docs/DESIGN.md](docs/DESIGN.md). API: [docs/openapi.yaml](docs/openapi.yaml). Load test: [docs/LOAD_TEST.md](docs/LOAD_TEST.md). Walkthrough: [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md).
 
 **Built:** gateway auth, contracts, reservations with expiry, the sold-out gate, eval stock seeding, the checkout saga, signed webhooks, the mock payment provider, the outbox relay, the product read model and notifications, and spike protection (rate limits, waiting room, load shedding, circuit breakers), metrics, logs, a Grafana dashboard, a read-only MCP server, a single-server deployment with a load test, a dead-letter queue with replay, a chaos test and a React demo UI.
 
@@ -64,6 +64,49 @@ A message a consumer can never process goes to a dead-letter topic. `npm run dlq
 
 Caddy signs its own certificate for `localhost`, so use `curl.exe -k`.
 The database password is set when the volume is first created. If you regenerate `.env`, run `docker compose down -v` (this deletes local data).
+
+## Test logins
+
+There are no accounts or passwords. `POST /api/eval/setup` (only with `EVAL_ENABLED=true`) seeds stock and returns
+users with their bearer tokens. In the demo UI, **Start a demo sale** does this for you. With the stack up:
+
+```powershell
+$sale = Invoke-RestMethod -Method Post http://127.0.0.1:3000/api/eval/setup -ContentType application/json -Body '{"store_id":"s1","product_id":"p1","stock":10,"users":2}'
+$sale.users[0].token   # send as: Authorization: Bearer <token>
+```
+
+## Environment
+
+`.env.example` lists every setting with a comment. `npm run env:init` copies it to `.env` and fills the secrets.
+The webhook secret in it is the test value the brief fixes.
+
+## Feature status
+
+| Feature | Status |
+|---|---|
+| Reserve with expiry, no oversell | Done; automated tests, race and load runs |
+| Checkout saga, idempotency, signed webhooks, refunds | Done; automated tests |
+| Outbox, consumers, read model replay, dead letters | Done; automated tests and `npm run chaos` |
+| Rate limits, shedding, circuit breakers, waiting room | Done; the load tests did not reach the waiting room's admission rate |
+| Metrics, logs, dashboard | Done |
+| MCP server | Done; `npm run obs:check` exercises its tools. The [incident example](docs/AI_OPS_EXAMPLE.md) was answered without it |
+| Load test | Done; holds 100 arrivals/s on 2 vCPU, breaks at 150. 3,000 requests/s not reached |
+| CI | Tests, race and flow. The chaos test is not part of it |
+| Demo UI, single-server deployment with TLS | Done |
+
+## AI usage log
+
+The application code, tests, load scripts and documents were written by Claude (Anthropic) from the project brief,
+working in phases from 23 to 25 December 2026. Commits are under my GitHub account.
+
+| Phase | Done by Claude | Done by me |
+|---|---|---|
+| Design and services (phases 0-5) | Design, code and tests | Ran them on Windows, reported failures |
+| Observability, MCP (phase 6) | Code and dashboard | Approved Grafana Alloy, ran checks |
+| Load testing and deployment | k6 scripts, fixes, report | Created the AWS server, ran the tests, took screenshots |
+| Final pass | Dead letters, chaos test, demo UI, documents | Ran the checks and tried the UI |
+
+Numbers in the documents come from runs on my laptop, CI or the server, or are marked as not measured.
 
 ## Load test
 
