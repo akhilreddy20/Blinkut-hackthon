@@ -1,6 +1,6 @@
-# Blinkut Flash Sale: design (Phase 0)
+# Blinkut Flash Sale: design
 
-Written before the build. Rates, limits and timeouts here are starting defaults; what was measured is in [LOAD_TEST.md](LOAD_TEST.md).
+Written before the build and updated as it was built. Rates, limits and timeouts are defaults; what was measured is in [LOAD_TEST.md](LOAD_TEST.md).
 
 ## 1. Architecture
 
@@ -267,36 +267,26 @@ JSON logs with `correlation_id` carried through headers, events and payment meta
 
 Every service serves `/metrics` (not routed by Caddy): RED by route pattern, plus `inventory_oversold_units` and `inventory_stock_drift_units` (computed from Postgres at each scrape), `outbox_pending`, `outbox_oldest_age_seconds`, `consumer_lag_messages`, `waiting_room_depth`, `webhook_inbox_pending`, `gateway_refused_total` and `circuit_open`. An unreadable source gives no series, not a zero. Loki is fed by Grafana Alloy (approved 2026-12-23). `ops-mcp` offers read-only `query_logs`, `query_metrics`, `error_timeline`, `trace_request`, with times in IST and numbered lines and series to cite; it reports observations and leaves cause to the reader.
 
-## 11. Assumptions to carry into the README
+## 11. Assumptions
 
 1. Bearer tokens; webhook body as in section 5.
 2. The brief has no price field: Checkout holds prices, eval setup applies a default.
 3. Checkout returns as soon as the charge is accepted; clients poll `GET /api/orders/:id`.
 4. Checking out an expired reservation returns the order as `CANCELLED`.
 5. Reserve has no idempotency key in the contract, so a client retry can create a second hold, which expires.
-6. Hold time 120 s, payment deadline 300 s (configurable).
+6. Hold time 120 s, payment deadline 300 s (`HOLD_SECONDS` and `PAYMENT_SECONDS` on Inventory).
 
-## 12. Scorecard coverage
+## 12. Where the evidence is
 
-| Area (points) | Where | Evidence planned | Phase |
-|---|---|---|---|
-| Architecture and contracts (10) | 1, 6 | OpenAPI, JSON Schemas | 1 |
-| Inventory correctness (20) | 3 | 500 vs 100 test, expiry race, invariant SQL | 2 |
-| Saga and idempotency (15) | 4, 5 | Late payment, webhook, idempotency tests | 3 |
-| Outbox and consumers (15) | 6 | Relay crash and replay tests | 4 |
-| Spike protection and caching (10) | 7 | Queue, shed and Inventory-down tests | 5 |
-| Load test evidence (10) | | Reproducible k6 report | 7 |
-| Observability and AI ops (10) | 10 | Dashboard, sample incident answer | 6 |
-| Engineering (10) | | Docs, tests, CI, deployment | all |
-| Bonus (+30) | | Chaos test, DLQ, demo UI, only after the above | 8 |
+The [README](../README.md#where-to-check-each-requirement) maps each requirement to its tests and documents.
 
-## 13. Known risks (predictions, not measurements)
+## 13. Limits
 
-- One hot `(store, product)` row serialises writes. Likely the first limit for reserves.
-- 3,000 RPS on a single VM that also runs Postgres, Redpanda and monitoring may not hold. The load test will record where it breaks.
-- At 10x: the hot row, then outbox relay throughput. The usual answer is stock split into buckets, not planned for this build.
+- One hot `(store, product)` row serialises writes.
+- On a 2 vCPU server that also runs Postgres, Redpanda and monitoring, 100 arrivals/s held and 150 did not; 3,000 requests/s was not reached ([LOAD_TEST.md](LOAD_TEST.md)).
+- At 10x, expected but not measured: the hot row, then outbox relay throughput. The usual answer is stock split into buckets, which is not built.
 
-## 14. What was checked in Phase 0
+## 14. Checks made before the build
 
 On PostgreSQL 16 in a cloud Linux workspace (not Windows):
 - The schema SQL applies cleanly.

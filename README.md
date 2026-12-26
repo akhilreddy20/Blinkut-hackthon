@@ -96,17 +96,46 @@ The webhook secret in it is the test value the brief fixes.
 
 ## AI usage log
 
-The application code, tests, load scripts and documents were written by Claude (Anthropic) from the project brief,
-working in phases from 23 to 25 December 2026. Commits are under my GitHub account.
+I used Claude (Anthropic) throughout, from 22 to 26 December 2026. **Claude wrote most of the code, tests, load
+scripts and documents** from the project brief. I directed the work phase by phase, ran it on my own machines and
+reported what broke. Commits are under my GitHub account; the first few share a timestamp because I rewrote the
+history on 23 December to put them there.
 
-| Phase | Done by Claude | Done by me |
+Why: the brief asks for six services, events, spike protection, observability, load tests and a deployment in a few
+days. AI made that breadth possible; the checks below are how I know it works.
+
+| Where | Claude | Me |
 |---|---|---|
-| Design and services (phases 0-5) | Design, code and tests | Ran them on Windows, reported failures |
-| Observability, MCP (phase 6) | Code and dashboard | Approved Grafana Alloy, ran checks |
-| Load testing and deployment | k6 scripts, fixes, report | Created the AWS server, ran the tests, took screenshots |
-| Final pass | Dead letters, chaos test, demo UI, documents | Ran the checks and tried the UI |
+| Design and services (phases 0-5) | Design, code, tests | Ran them on Windows and Docker, reported failures |
+| Observability and MCP (phase 6) | Services' metrics and logs, dashboard, MCP server | Approved adding Grafana Alloy, ran the checks, connected the MCP server |
+| Load testing and deployment | k6 scripts, performance changes, report | Created the AWS server, deployed, ran the tests, took the screenshots |
+| Final pass | Dead letters, chaos test, demo UI, documents | Asked for a better UI, ran the checks, tried it on the live server |
 
-Numbers in the documents come from runs on my laptop, CI or the server, or are marked as not measured.
+### What was wrong along the way, and how it showed
+
+| Problem | Found by | Fix |
+|---|---|---|
+| CI workflow was not valid YAML | CI refused to run it | Corrected, then run on every push |
+| A test failed on Windows with `ECONNREFUSED` | My `npm test` run | Retry connections that never reached the server |
+| Review load profile failed at 200 arrivals/s on a laptop | My load runs | Measured the PC at ~98-100% CPU; profile set to 100/s, the 200/s failures kept in the report |
+| Run on the server dropped arrivals | k6 report | The script now creates its virtual users before the step |
+| MCP tools counted some log lines twice | Repeating an incident question through MCP | Count a line once, with a test |
+
+Numbers in the documents come from runs on my laptop, CI or the server, or from Claude's cloud workspace where
+stated. What was not measured is marked as such.
+
+## Where to check each requirement
+
+| Area | Evidence |
+|---|---|
+| Architecture and contracts | [ARCHITECTURE.md](ARCHITECTURE.md), [openapi.yaml](docs/openapi.yaml), [event schemas](docs/events/), `test/contracts.test.ts` |
+| Inventory correctness | [reserve statement](docs/DESIGN.md#the-reserve-statement), `test/inventory.test.ts`, `npm run race` |
+| Saga and idempotency | `test/checkout.test.ts`, `npm run flow` |
+| Outbox and consumers | `test/events.test.ts`, `test/read-model.test.ts`, `npm run chaos`, `npm run dlq list` |
+| Spike protection and caching | [design section 7](docs/DESIGN.md#7-spike-protection), `test/spike.test.ts` |
+| Load test evidence | [LOAD_TEST.md](docs/LOAD_TEST.md) with raw outputs |
+| Observability and AI ops | `npm run obs:check`, [incident example](docs/AI_OPS_EXAMPLE.md), `test/observability.test.ts` |
+| Engineering | `npm test` (81 tests), CI, [WALKTHROUGH.md](docs/WALKTHROUGH.md) |
 
 ## Load test
 
