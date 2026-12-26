@@ -137,3 +137,16 @@ test('the MCP server offers the four read-only tools', async () => {
   assert.equal(result.isError, true);
   await client.close();
 });
+
+test('a line Loki holds in two streams is counted once', async () => {
+  const line: [string, string] = ['1798199190559405120', JSON.stringify({ level: 'warn', service: 'checkout', msg: 'once' })];
+  const server = createServer((_req, res) => {
+    const result = [{ stream: { __stream_shard__: '1' }, values: [line] }, { stream: {}, values: [line] }];
+    res.end(JSON.stringify({ data: { result } }));
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const lines = await new Sources(url, url).logs('{}', 0, 1, 10);
+  server.close();
+  assert.equal(lines.length, 1);
+});

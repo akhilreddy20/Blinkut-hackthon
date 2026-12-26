@@ -54,8 +54,15 @@ export class Sources {
       limit: String(limit),
       direction: 'backward',
     });
+    // Loki can hold one line in two streams (it splits busy streams, and a shipper may send again),
+    // and returns both. The same text at the same nanosecond is one event, so count it once.
+    const seen = new Set<string>();
     return (data.data.result as { stream: Record<string, string>; values: [string, string][] }[])
-      .flatMap(({ stream, values }) => values.map(([t, line]) => parseLine(t, line, stream)))
+      .flatMap(({ stream, values }) =>
+        values
+          .filter(([t, line]) => !seen.has(t + line) && seen.add(t + line))
+          .map(([t, line]) => parseLine(t, line, stream)),
+      )
       .sort((a, b) => a.at - b.at);
   }
 
