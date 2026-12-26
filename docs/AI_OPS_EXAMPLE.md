@@ -2,9 +2,20 @@
 
 Asked on 2026-12-25 about a laptop run: **"Why did checkout errors spike at 05:16?"** (read as 17:16 IST).
 
-**How it was answered.** Claude queried Loki and Prometheus directly through a browser, with read-only requests.
-It did **not** go through the `ops-mcp` server, so this shows what the logs and metrics can answer, not the MCP
-server itself. A first answer was corrected after a second look; this is the corrected one.
+**How it was answered.** First, on 2026-12-25, Claude queried Loki and Prometheus directly through a browser. On
+2026-12-26 it asked the same question through the `blinkut-ops` MCP server, on the same stored data. That second pass
+was not blind: Claude already knew the first answer. The answer below is the corrected one, and both passes support it.
+
+## Through the MCP server
+
+| Call | What it returned |
+|---|---|
+| `error_timeline`, 17:14 to 17:20 | 179 warning and error lines, none in the six minutes before; `payment-mock` down (`up == 0`); gateway `503` on `/api/checkout` |
+| `trace_request` on `4d8f82a8` | One order across five services, from `PAYING` through the timeout and the reconciler to `CONFIRMED` |
+| `query_metrics` | About 68 checkout requests answered `503` (a Prometheus estimate; the logs have 71) |
+
+The first run through MCP counted some lines twice (140 orders left for the reconciler instead of 91), because Loki
+returned the same line from two streams. The tools now count such a line once, with a test for it.
 
 ## Answer
 

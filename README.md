@@ -89,7 +89,7 @@ The webhook secret in it is the test value the brief fixes.
 | Outbox, consumers, read model replay, dead letters | Done; automated tests and `npm run chaos` |
 | Rate limits, shedding, circuit breakers, waiting room | Done; the load tests did not reach the waiting room's admission rate |
 | Metrics, logs, dashboard | Done |
-| MCP server | Done; `npm run obs:check` exercises its tools. The [incident example](docs/AI_OPS_EXAMPLE.md) was answered without it |
+| MCP server | Done; `npm run obs:check` exercises its tools. The [incident example](docs/AI_OPS_EXAMPLE.md) was also answered through it |
 | Load test | Done; holds 100 arrivals/s on 2 vCPU, breaks at 150. 3,000 requests/s not reached |
 | CI | Tests, race and flow. The chaos test is not part of it |
 | Demo UI, single-server deployment with TLS | Done |
