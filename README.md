@@ -68,7 +68,7 @@ The database password is set when the volume is first created. If you regenerate
 ## Test logins
 
 There are no accounts or passwords. `POST /api/eval/setup` (only with `EVAL_ENABLED=true`) seeds stock and returns
-users with their bearer tokens. In the demo UI, **Start a demo sale** does this for you. With the stack up:
+users with their bearer tokens. In the demo UI, **Start a sale** does this for you. With the stack up:
 
 ```powershell
 $sale = Invoke-RestMethod -Method Post http://127.0.0.1:3000/api/eval/setup -ContentType application/json -Body '{"store_id":"s1","product_id":"p1","stock":10,"users":2}'

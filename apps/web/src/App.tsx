@@ -1,191 +1,182 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { call } from './api';
+import { useEffect, useRef, useState } from 'react';
+import { useSale, canTry, STOCK, BUYERS, type Shopper, type State } from './useSale';
 
-const PRODUCT = 'p1';
-const STOCK = 10;
-const BUYERS = 30;
+const LABEL: Record<State, string> = {
+  waiting: 'has not tried',
+  retry: 'told to retry',
+  held: 'holds a unit',
+  paying: 'paying',
+  sold: 'bought a unit',
+  soldout: 'sold out',
+  failed: 'payment failed, unit returned',
+  expired: 'hold expired, unit returned',
+};
 
-interface User {
-  id: string;
-  token: string;
+const MARK: Partial<Record<State, string>> = { held: 'H', paying: '…', sold: '✓', soldout: '×', failed: '!', expired: '!', retry: '↻' };
+
+function Shelf({ shoppers, now }: { shoppers: Shopper[]; now: number }) {
+  const owners = shoppers
+    .filter((s) => s.state === 'sold' || s.state === 'paying' || s.state === 'held')
+    .sort((a, b) => (a.wonAt ?? 0) - (b.wonAt ?? 0));
+  return (
+    <ul className="shelf" aria-label={`Shelf of ${STOCK} units`}>
+      {Array.from({ length: Math.max(STOCK, owners.length) }, (_, i) => {
+        const owner = owners[i];
+        const state = i >= STOCK ? 'oversold' : (owner?.state ?? 'free');
+        const left = owner?.heldUntil ? Math.max(0, Math.ceil((owner.heldUntil - now) / 1000)) : 0;
+        return (
+          <li key={i} className={`crate ${state}`}>
+            <strong>{{ free: 'Free', held: 'Held', paying: 'Paying', sold: 'Sold', oversold: 'Oversold' }[state as 'free']}</strong>
+            <span>{owner ? `Shopper ${owner.n}` : ''}</span>
+            <span className="clock">{state === 'held' ? `${left}s left` : ''}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
-interface Sale {
-  store: string;
-  users: User[];
-}
-interface Line {
-  at: string;
-  text: string;
-  correlationId: string | null;
-}
-type Status = 'PENDING' | 'PAYING' | 'CONFIRMED' | 'CANCELLED';
 
 export function App() {
-  const [sale, setSale] = useState<Sale>();
-  const [available, setAvailable] = useState<number>();
-  const [reservation, setReservation] = useState<string>();
-  const [order, setOrder] = useState<{ id: string; status: Status }>();
-  const [lines, setLines] = useState<Line[]>([]);
-  const [busy, setBusy] = useState(false);
-  /** Who buys next: every shopper in this sale buys at most once. */
-  const next = useRef(0);
+  const sale = useSale();
+  const { shoppers, lines, busy, listed } = sale;
+  const [now, setNow] = useState(Date.now());
+  const copied = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [copy, setCopy] = useState<string>();
 
-  const log = useCallback((text: string, correlationId: string | null = null) => {
-    setLines((old) => [{ at: new Date().toLocaleTimeString(), text, correlationId }, ...old].slice(0, 40));
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(timer);
   }, []);
 
-  // The product list, once a second: it is fed by events, so this shows how far behind it is.
-  useEffect(() => {
-    if (!sale) return;
-    const read = async () => {
-      const reply = await call<{ products?: { available: number }[] }>(`/api/stores/${sale.store}/products`);
-      if (reply.status === 200) setAvailable(reply.body.products?.[0]?.available);
-    };
-    void read();
-    const timer = setInterval(() => void read().catch(() => {}), 1000);
-    return () => clearInterval(timer);
-  }, [sale]);
+  const count = (...states: State[]) => shoppers.filter((s) => states.includes(s.state)).length;
+  const held = count('held');
+  const paying = count('paying');
+  const sold = count('sold');
+  const free = STOCK - held - paying - sold;
+  const canAsk = canTry(shoppers).length;
 
-  const shopper = order || reservation ? sale?.users[next.current - 1] : sale?.users[next.current];
-
-  useEffect(() => {
-    if (!order || !shopper || order.status === 'CONFIRMED' || order.status === 'CANCELLED') return;
-    const timer = setTimeout(async () => {
-      const reply = await call<{ status?: Status }>(`/api/orders/${order.id}`, { token: shopper.token }).catch(() => undefined);
-      const status = reply?.body.status ?? order.status;
-      if (status !== order.status) log(`Order is ${status}`, reply?.correlationId);
-      setOrder({ id: order.id, status });
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [order, shopper, log]);
-
-  const run = async (action: () => Promise<void>) => {
-    setBusy(true);
-    try {
-      await action();
-    } catch (err) {
-      log(`Request failed: ${(err as Error).message}`);
-    } finally {
-      setBusy(false);
-    }
+  const copyId = (id: string) => {
+    void navigator.clipboard?.writeText(id).then(() => {
+      setCopy(id);
+      clearTimeout(copied.current);
+      copied.current = setTimeout(() => setCopy(undefined), 1500);
+    });
   };
-
-  const start = () =>
-    run(async () => {
-      const store = `demo-${Date.now()}`;
-      const reply = await call<{ users?: User[] }>('/api/eval/setup', {
-        body: { store_id: store, product_id: PRODUCT, stock: STOCK, users: BUYERS },
-      });
-      if (reply.status === 404) return log('Demo sales are switched off on this server (EVAL_ENABLED is not true).');
-      if (!reply.body.users) return log(`Setup answered ${reply.status}`, reply.correlationId);
-      next.current = 0;
-      setReservation(undefined);
-      setOrder(undefined);
-      setAvailable(STOCK);
-      setSale({ store, users: reply.body.users });
-      log(`New sale: ${STOCK} units, ${BUYERS} shoppers`, reply.correlationId);
-    });
-
-  const describe = (status: number, retryAfter: string | null) =>
-    status === 409 ? 'sold out (409)' : status === 429 ? `told to retry in ${retryAfter ?? '1'} s (429)` : `answered ${status}`;
-
-  const reserve = () =>
-    run(async () => {
-      const user = sale!.users[next.current];
-      setOrder(undefined);
-      setReservation(undefined);
-      const reply = await call<{ reservation_id?: string }>('/api/cart/reserve', {
-        token: user.token,
-        body: { store_id: sale!.store, product_id: PRODUCT, qty: 1 },
-      });
-      if (!reply.body.reservation_id) return log(`Reserve: ${describe(reply.status, reply.retryAfter)}`, reply.correlationId);
-      next.current += 1;
-      setReservation(reply.body.reservation_id);
-      log(`Shopper ${next.current} holds 1 unit`, reply.correlationId);
-    });
-
-  const pay = () =>
-    run(async () => {
-      const user = sale!.users[next.current - 1];
-      // The key is tied to the reservation, so pressing twice cannot charge twice.
-      const reply = await call<{ id?: string; status?: Status }>('/api/checkout', {
-        token: user.token,
-        key: `demo-${reservation}`,
-        body: { reservation_id: reservation },
-      });
-      if (!reply.body.id) return log(`Checkout: ${describe(reply.status, reply.retryAfter)}`, reply.correlationId);
-      log(`Order is ${reply.body.status}`, reply.correlationId);
-      setOrder({ id: reply.body.id, status: reply.body.status ?? 'PENDING' });
-    });
-
-  /** Everyone left asks at the same moment. Only as many as there are units may win. */
-  const rush = () =>
-    run(async () => {
-      const rest = sale!.users.slice(next.current);
-      next.current = sale!.users.length;
-      setReservation(undefined);
-      setOrder(undefined);
-      const replies = await Promise.all(
-        rest.map((user) =>
-          call('/api/cart/reserve', { token: user.token, body: { store_id: sale!.store, product_id: PRODUCT, qty: 1 } }),
-        ),
-      );
-      const count = (status: number) => replies.filter((r) => r.status === status).length;
-      log(
-        `${rest.length} shoppers rushed: ${count(200)} got a unit, ${count(409)} sold out, ${rest.length - count(200) - count(409)} other`,
-      );
-    });
-
-  const shoppersLeft = sale ? sale.users.length - next.current : 0;
 
   return (
     <main>
-      <h1>Blinkut flash sale</h1>
-      <p>A live view of the real API: stock is reserved, paid through the mock provider and synced by events.</p>
-
-      <button onClick={start} disabled={busy}>
-        {sale ? 'Restart the sale' : 'Start a demo sale'}
-      </button>
-
-      {sale && (
-        <section className="stock">
-          <div>
-            <span className="number">{available ?? '–'}</span>
-            <span>units in the product list</span>
-          </div>
-          <div>
-            <span className="number">{shoppersLeft}</span>
-            <span>shoppers yet to try</span>
-          </div>
-          <div>
-            <span className="number">{order?.status ?? (reservation ? 'HELD' : '–')}</span>
-            <span>current order</span>
-          </div>
-        </section>
-      )}
-
-      {sale && (
-        <p className="actions">
-          <button onClick={reserve} disabled={busy || shoppersLeft === 0}>
-            Next shopper reserves
-          </button>
-          <button onClick={pay} disabled={busy || !reservation || !!order}>
-            Pay
-          </button>
-          <button onClick={rush} disabled={busy || shoppersLeft === 0}>
-            Everyone left rushes at once
-          </button>
+      <header>
+        <h1>{BUYERS} shoppers. {STOCK} units. Nobody buys an eleventh.</h1>
+        <p>
+          Every button calls the live API. Stock is reserved in Postgres, payment runs through a mock provider, and the
+          product list updates from events.
         </p>
-      )}
+      </header>
 
-      <ol aria-live="polite">
-        {lines.map((line, i) => (
-          <li key={lines.length - i}>
-            <time>{line.at}</time> {line.text}
-            {line.correlationId && <code title="correlation id: search the logs for it">{line.correlationId.slice(0, 8)}</code>}
-          </li>
-        ))}
-      </ol>
+      <section className="stage" aria-label="The sale">
+        <Shelf shoppers={shoppers} now={now} />
+
+        <p className="tally">
+          {sale.started ? (
+            <>
+              <span>
+                {free} free + {held} held + {paying} paying + {sold} sold = <b>{free + held + paying + sold}</b>
+              </span>
+              <span className={listed === free ? 'agree' : 'behind'}>
+                {listed === undefined
+                  ? 'Reading the product list'
+                  : listed === free
+                    ? `The product list agrees: ${listed} free`
+                    : `The product list says ${listed} free and is catching up`}
+              </span>
+            </>
+          ) : (
+            <span>Start a sale to put {STOCK} units on the shelf.</span>
+          )}
+        </p>
+
+        <div className="actions">
+          {!sale.started ? (
+            <button className="primary" onClick={sale.start} disabled={busy}>
+              Start a sale
+            </button>
+          ) : (
+            <>
+              <button className="primary" onClick={sale.rush} disabled={busy || canAsk === 0}>
+                Everyone rushes at once
+              </button>
+              <button onClick={sale.reserveOne} disabled={busy || canAsk === 0}>
+                One shopper reserves
+              </button>
+              <button onClick={sale.payAll} disabled={busy || held === 0}>
+                Pay for held units
+              </button>
+              <button onClick={sale.payTwice} disabled={busy || held === 0}>
+                Press pay twice
+              </button>
+              <button className="quiet" onClick={sale.start} disabled={busy}>
+                Restart
+              </button>
+            </>
+          )}
+        </div>
+      </section>
+
+      <div className="below">
+        <section>
+          <h2>Shoppers</h2>
+          <ul className="shoppers">
+            {shoppers.map((s) => (
+              <li key={s.n} className={s.state} title={`Shopper ${s.n}: ${LABEL[s.state]}`}>
+                <span>{s.n}</span>
+                <b aria-hidden="true">{MARK[s.state]}</b>
+                <span className="sr">{LABEL[s.state]}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="legend">H holds a unit, ✓ bought one, × sold out, ↻ told to retry, ! unit returned</p>
+        </section>
+
+        <section>
+          <h2>What the server said</h2>
+          {lines.length === 0 && <p className="legend">Replies appear here, each with an id you can search the logs for.</p>}
+          <ol aria-live="polite">
+            {lines.map((line) => (
+              <li key={line.key} className={line.tone}>
+                <time>{line.at}</time>
+                <span>{line.text}</span>
+                {line.correlationId && (
+                  <button className="id" title="Copy the correlation id" onClick={() => copyId(line.correlationId!)}>
+                    {copy === line.correlationId ? 'Copied' : line.correlationId.slice(0, 8)}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ol>
+        </section>
+      </div>
+
+      <footer>
+        <h2>Why the shelf stays honest</h2>
+        <dl>
+          <div>
+            <dt>One statement decides</dt>
+            <dd>Postgres takes a unit only if one is available. Redis may turn a shopper away early, but never grants stock.</dd>
+          </div>
+          <div>
+            <dt>A payment happens once</dt>
+            <dd>Checkout carries an idempotency key, so a second press returns the same order.</dd>
+          </div>
+          <div>
+            <dt>Stock comes back</dt>
+            <dd>A failed payment, or a hold left unpaid for two minutes, returns the unit to the shelf.</dd>
+          </div>
+        </dl>
+        <p>
+          <a href="https://github.com/akhilreddy20/Blinkut-hackthon">Source code, architecture and load test results</a>
+        </p>
+      </footer>
     </main>
   );
 }
+
